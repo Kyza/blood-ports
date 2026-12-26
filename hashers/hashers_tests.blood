@@ -1,0 +1,178 @@
+// Tests for the hashers package.
+// Sources of expected values: seahash 4.1.0 (MIT), xxhash-rust 0.8.21 (BSL-1.0),
+// twox-hash 2.1.5 (MIT), foldhash 0.2.0 (Zlib), ahash 0.8.17 (MIT OR Apache-2.0),
+// fxhash 0.2.1 (Apache-2.0/MIT), rustc-hash 2.1.5 (Apache-2.0 OR MIT).
+// Expected values come from upstream tests where present, otherwise from the compiled
+// upstream crates (xxhash cross-checked with xxhsum 0.8.4 and twox-hash 2.1.5).
+namespace hashers.tests
+
+priv fn seq_bytes(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        out.push(i.to_u8())
+        i += 1
+    }
+    out
+}
+
+//
+// seahash
+//
+
+test "seahash empty and multi-byte vectors" {
+    assert hashers.seahash(b"") == 14492805990617963705
+    assert hashers.seahash(b"to be or not to be") == 1988685042348123509
+    assert hashers.seahash(b"hello") == 153251464476911497
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.seahash(long) == 15914430239505910163
+}
+
+test "seahash seeded vectors" {
+    assert hashers.seahash_seeded(b"", 0) == 0
+    assert hashers.seahash_seeded(b"hello", 0) == 11713484063002451188
+    assert hashers.seahash_seeded(b"to be or not to be", 42) == 12980446552213262672
+    assert hashers.seahash_seeded(b"hello", 1) == hashers.seahash(b"hello")
+}
+
+//
+// xxhash
+//
+
+test "xxh32 vectors" {
+    assert hashers.xxh32(b"", 0) == 0x02cc5d05u32
+    assert hashers.xxh32(b"hello", 0) == 0xfb0077f9u32
+    assert hashers.xxh32(b"hello", 42) == 1292028262u32
+    assert hashers.xxh32(b"to be or not to be", 0) == 1763309640u32
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.xxh32(long, 0) == 1478223912u32
+    assert hashers.xxh32(long, 42) == 1528431958u32
+}
+
+test "xxh64 vectors" {
+    assert hashers.xxh64(b"", 0) == 0xef46db3751d8e999u64
+    assert hashers.xxh64(b"hello", 0) == 0x26c7827d889f6da3u64
+    assert hashers.xxh64(b"hello", 42) == 14078989533569169714u64
+    assert hashers.xxh64(b"to be or not to be", 0) == 7713951337311636771u64
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.xxh64(long, 0) == 7517433879192362829u64
+    assert hashers.xxh64(long, 42) == 17957391571926880144u64
+}
+
+test "xxh3_64 vectors" {
+    assert hashers.xxh3_64(b"", 0) == 0x2d06800538d394c2u64
+    assert hashers.xxh3_64(b"abc", 0) == 8696274497037089104u64
+    assert hashers.xxh3_64(b"abc", 42) == 15583455193834708163u64
+    assert hashers.xxh3_64(b"hello", 0) == 10760762337991515389u64
+    assert hashers.xxh3_64(b"hello", 42) == 13473089133808941367u64
+    assert hashers.xxh3_64(b"hello world", 0) == 15296390279056496779u64
+    assert hashers.xxh3_64(b"hello world", 42) == 10892614469087474574u64
+    assert hashers.xxh3_64(b"to be or not to be", 0) == 15370130091596002817u64
+    let mid: Vec<u8> = seq_bytes(200)
+    assert hashers.xxh3_64(mid, 0) == 17594024861627254531u64
+    assert hashers.xxh3_64(mid, 42) == 14066328087843940622u64
+    let mid2: Vec<u8> = seq_bytes(300)
+    assert hashers.xxh3_64(mid2, 0) == 15294315549510095909u64
+    assert hashers.xxh3_64(mid2, 42) == 1540984989266277585u64
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.xxh3_64(long, 0) == 15943310518510861568u64
+    assert hashers.xxh3_64(long, 42) == 15872306818719310418u64
+}
+
+//
+// foldhash
+//
+
+test "foldhash empty and multi-byte vectors" {
+    assert hashers.foldhash(b"", 0) == 14969013734810404427u64
+    assert hashers.foldhash(b"abc", 0) == 11757134945365917858u64
+    assert hashers.foldhash(b"hello", 0) == 13738609581988200023u64
+    assert hashers.foldhash(b"hello", 42) == 18134831975795192713u64
+    assert hashers.foldhash(b"hello world", 0) == 3111009433868715271u64
+    assert hashers.foldhash(b"hello world", 42) == 3506905497886249101u64
+    assert hashers.foldhash(b"to be or not to be", 0) == 12319193118431098635u64
+}
+
+test "foldhash long input vectors" {
+    let mid: Vec<u8> = seq_bytes(300)
+    assert hashers.foldhash(mid, 0) == 5212472220223215074u64
+    assert hashers.foldhash(mid, 42) == 954373272759366643u64
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.foldhash(long, 0) == 14098772040011738406u64
+    assert hashers.foldhash(long, 1) == 5580112016768662781u64
+}
+
+//
+// ahash
+//
+
+test "ahash empty and multi-byte vectors" {
+    assert hashers.ahash(b"", 0, 0) == 16793262516431282091u64
+    assert hashers.ahash(b"abc", 0, 0) == 10743925781764964597u64
+    assert hashers.ahash(b"hello", 0, 0) == 4062173746363765293u64
+    assert hashers.ahash(b"hello", 1, 2) == 8537479000319006577u64
+    assert hashers.ahash(b"hello", 42, 7) == 15316182056486783897u64
+    assert hashers.ahash(b"to be or not to be", 42, 7) == 16412158695178049287u64
+}
+
+test "ahash block-boundary vectors" {
+    let block32: [u8; 32] = b"0123456789abcdef0123456789abcdef"
+    assert hashers.ahash(block32, 0, 0) == 2157856940637227212u64
+    let block64: [u8; 64] = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert hashers.ahash(block64, 0, 0) == 702084503317988447u64
+    assert hashers.ahash(block64, 42, 7) == 13958092266562406955u64
+    let mid: Vec<u8> = seq_bytes(300)
+    assert hashers.ahash(mid, 0, 0) == 16609292499468599677u64
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.ahash(long, 0, 0) == 6127034515585975593u64
+    assert hashers.ahash(long, 42, 7) == 14115269147342885955u64
+}
+
+//
+// fxhash
+//
+
+test "fxhash empty and multi-byte vectors" {
+    assert hashers.fxhash64(b"") == 0u64
+    assert hashers.fxhash32(b"") == 0u32
+    assert hashers.fxhash64(b"hello") == 18099358241699475913u64
+    assert hashers.fxhash32(b"hello") == 2146835095u32
+    assert hashers.fxhash64(b"to be or not to be") == 13679095766094444521u64
+    assert hashers.fxhash32(b"to be or not to be") == 1071216762u32
+    let block: [u8; 32] = b"0123456789abcdef0123456789abcdef"
+    assert hashers.fxhash64(block) == 5140506383965197780u64
+    assert hashers.fxhash32(block) == 4256990738u32
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.fxhash64(long) == 11880872753734967016u64
+    assert hashers.fxhash32(long) == 2428611823u32
+}
+
+//
+// rustc-hash 2.1.5
+//
+
+test "rustc_hash empty and multi-byte vectors" {
+    // Upstream `hash_bytes` test vectors exist as constants (for example empty wide =
+    // 13552182361643986041); these are the full FxHasher write+finish results over those
+    // byte inputs for the 64-bit and 32-bit pointer-width configurations.
+    assert hashers.rustc_hash64(b"") == 17606491139363777937u64
+    assert hashers.rustc_hash32(b"") == 4033585639u32
+    assert hashers.rustc_hash64(b"abc") == 16703778344493195583u64
+    assert hashers.rustc_hash32(b"abc") == 89045616u32
+    assert hashers.rustc_hash64(b"hello") == 1518676280042383076u64
+    assert hashers.rustc_hash32(b"hello") == 3751885538u32
+    assert hashers.rustc_hash64(b"to be or not to be") == 18302250639190421429u64
+    assert hashers.rustc_hash32(b"to be or not to be") == 3209205967u32
+}
+
+test "rustc_hash long input vectors" {
+    let block32: [u8; 32] = b"0123456789abcdef0123456789abcdef"
+    assert hashers.rustc_hash64(block32) == 16412526837267632501u64
+    assert hashers.rustc_hash32(block32) == 1538664098u32
+    let block64: [u8; 64] = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert hashers.rustc_hash64(block64) == 2998055575925906567u64
+    assert hashers.rustc_hash32(block64) == 1949134703u32
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.rustc_hash64(long) == 1990375610644014280u64
+    assert hashers.rustc_hash32(long) == 1848516385u32
+}
