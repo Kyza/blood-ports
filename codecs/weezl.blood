@@ -8,6 +8,14 @@ namespace codecs
 
 const LZW_MAX_CODESIZE: u32 = 12
 const LZW_MAX_ENTRIES: u32 = 4096
+const LZW_HASH_SIZE: u64 = 8192u64
+const LZW_HASH_MASK: u64 = 8191u64
+const LZW_HASH_EMPTY: u32 = 0xFFFF_FFFFu32
+
+@overflow(wrap)
+priv fn lzw_hash(key: u32) -> u64 {
+    ((key * 2654435761u32) >> 19u32).to_u64()
+}
 
 priv struct LzwWriter {
     bitbuf: u64
@@ -53,7 +61,8 @@ pub fn lzw_encode(data: [u8], min_code_size: u32) -> Vec<u8> {
     if clear_code >= lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
         code_size += 1u32
     }
-    let dict: Map<u64, u32> = Map.new()
+    let dict_keys: [u32; 8192] = [LZW_HASH_EMPTY; 8192]
+    let dict_vals: [u16; 8192] = [0u16; 8192]
     let next_code: u32 = clear_code + 2u32
     let w: LzwWriter = LzwWriter.new()
     w.write(clear_code, code_size)
@@ -65,20 +74,36 @@ pub fn lzw_encode(data: [u8], min_code_size: u32) -> Vec<u8> {
         if current == clear_code {
             current = byte
         } else {
-            let key: u64 = (current.to_u64() << 8u64) | byte.to_u64()
-            let found: Option<u32> = dict.lookup(key)
-            if found is .Some(code) {
-                current = code
+            let key: u32 = (current << 8u32) | byte
+            let slot: u64 = lzw_hash(key)
+            let found: u32 = 0u32
+            let hash_probe: u64 = slot
+            loop {
+                let stored: u32 = dict_keys[hash_probe]
+                if stored == key {
+                    found = dict_vals[hash_probe].to_u32()
+                    break
+                }
+                if stored == LZW_HASH_EMPTY {
+                    break
+                }
+                hash_probe = (hash_probe + 1u64) & LZW_HASH_MASK
+            }
+            if found != 0u32 {
+                current = found
             } else {
                 w.write(current, code_size)
-                dict.insert(key, next_code)
+                dict_keys[hash_probe] = key
+                dict_vals[hash_probe] = next_code.to_u16()
                 next_code += 1u32
                 if next_code > lzw_max_code(code_size) + 1u32 && code_size < LZW_MAX_CODESIZE {
                     code_size += 1u32
                 }
                 if next_code > LZW_MAX_ENTRIES {
                     w.write(clear_code, code_size)
-                    dict.clear()
+                    for j in 0..LZW_HASH_SIZE {
+                        dict_keys[j] = LZW_HASH_EMPTY
+                    }
                     next_code = clear_code + 2u32
                     code_size = min_code_size + 1u32
                 }
@@ -106,33 +131,46 @@ priv fn lzw_append_word(
     lengths: [u16],
 ) {
     let n: u64 = lengths[code].to_u64()
-    let tmp: Vec<u8> = Vec.with_capacity(n)
+    let start: u64 = out.len()
     let c: u32 = code
     for _ in 0..n {
-        tmp.push(suffix[c])
+        out.push(suffix[c])
         c = prefix[c].to_u32()
     }
-    tmp.reverse()
-    for b in tmp {
-        out.push(b)
+    let half: u64 = n / 2u64
+    for j in 0..half {
+        let left: u64 = start + j
+        let right: u64 = start + n - 1u64 - j
+        let tmp: u8 = out[left]
+        out[left] = out[right]
+        out[right] = tmp
     }
 }
 
 /// Reads one LSB-first code of `size` bits at bit offset `bit_pos`.
 priv fn lzw_read_code(data: [u8], bit_pos: u64, size: u32) -> (u32, u64) fails { Error } {
     let total_bits: u64 = data.len() * 8u64
-    let pos: u64 = bit_pos
-    let code: u32 = 0u32
-    for k in 0..size {
-        if pos >= total_bits {
-            fail Error.LzwInvalidCode
-        }
-        let raw: u32 = data[pos / 8u64].to_u32()
-        let bit: u32 = (raw >> (pos % 8u64).to_u32()) & 1u32
-        code |= bit << k
-        pos += 1u64
+    let size64: u64 = size.to_u64()
+    if bit_pos + size64 > total_bits {
+        fail Error.LzwInvalidCode
     }
-    (code, pos)
+    let byte_pos: u64 = bit_pos / 8u64
+    let bit_off: u64 = bit_pos % 8u64
+    let b0: u64 = data[byte_pos].to_u64()
+    let b1: u64 = if byte_pos + 1u64 < data.len() {
+        data[byte_pos + 1u64].to_u64()
+    } else {
+        0u64
+    }
+    let b2: u64 = if byte_pos + 2u64 < data.len() {
+        data[byte_pos + 2u64].to_u64()
+    } else {
+        0u64
+    }
+    let word: u64 = b0 | (b1 << 8u64) | (b2 << 16u64)
+    let mask: u64 = (1u64 << size64) - 1u64
+    let code: u32 = ((word >> bit_off) & mask).to_u32()
+    (code, bit_pos + size64)
 }
 
 /// Decodes one complete GIF/TIFF-style LZW stream (clear code, data, end code).
@@ -159,7 +197,7 @@ pub fn lzw_decode(data: [u8], min_code_size: u32) -> Vec<u8> fails { Error } {
         first[i] = i.to_u8()
     }
 
-    let out: Vec<u8> = Vec.new()
+    let out: Vec<u8> = Vec.with_capacity(data.len() * 2u64)
     let next_code: u32 = clear_code + 2u32
     let prev_code: u32 = 0u32
     let have_prev: bool = false
