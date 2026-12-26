@@ -1,0 +1,236 @@
+/// Benchmark workload for the `unicode` package.
+///
+/// Deterministic, no I/O. One iteration exercises every ported source crate:
+/// - unicode-ident 1.0.27 / unicode-xid 0.2.6: XID_Start / XID_Continue
+/// - unicode-properties 0.1.5 / unicode_categories 0.1.1: General_Category groups and
+///   predicates, emoji
+/// - unicode-bidi 0.3.18: Bidi_Class and UAX #9 reordering
+/// - unicode-linebreak 0.1.5: Line_Break class and UAX #14 break opportunities
+/// - unicode-segmentation 1.14.0: UAX #29 word and sentence boundaries
+/// - stringprep 0.1.5: B.1 mapping, prohibited code points, A.1 unassigned, section 6 bidi check
+///
+/// Inputs are a fixed list of representative code points and a fixed list of mixed
+/// LTR/RTL/emoji/CJK strings. All outputs are folded into an FNV-1a 64-bit checksum.
+/// The matching Rust reference harness is at
+/// /home/kyza/Documents/blood-ports-bench/rust/unicode.
+namespace unicode
+
+priv const BENCH_FNV_OFFSET: u64 = 14695981039346656037u64
+priv const BENCH_FNV_PRIME: u64 = 1099511628211u64
+
+priv const SAMPLE_CPS: [u32; 79] = [
+    0x0041u32, 0x005Au32, 0x0061u32, 0x007Au32, 0x0030u32, 0x0039u32, 0x005Fu32, 0x0020u32,
+    0x0021u32, 0x0028u32, 0x0029u32, 0x002Du32, 0x002Eu32, 0x0027u32, 0x000Au32, 0x000Du32,
+    0x0009u32, 0x007Fu32, 0x0080u32, 0x00A0u32, 0x00A9u32, 0x00ADu32, 0x00B5u32, 0x00E9u32,
+    0x0301u32, 0x0378u32, 0x05D0u32, 0x05D1u32, 0x05D2u32, 0x0600u32, 0x0627u32, 0x0628u32,
+    0x062Cu32, 0x0660u32, 0x0915u32, 0x093Eu32, 0x1680u32, 0x200Bu32, 0x200Cu32, 0x200Du32,
+    0x200Eu32, 0x200Fu32, 0x202Au32, 0x202Bu32, 0x202Cu32, 0x202Eu32, 0x2060u32, 0x2066u32,
+    0x2067u32, 0x2068u32, 0x2069u32, 0x20ACu32, 0x2CF3u32, 0x2FF0u32, 0x3000u32, 0x30ABu32,
+    0x4E00u32, 0x4E2Du32, 0xAC00u32, 0xE000u32, 0xF8FFu32, 0xFB1Du32, 0xFE00u32, 0xFE0Fu32,
+    0xFEFFu32, 0xFFF9u32, 0xFFFFu32, 0x10000u32, 0x1000Du32, 0x10026u32, 0x1D173u32,
+    0x1E800u32, 0x1F1E6u32, 0x1F468u32, 0x1F600u32, 0x1F980u32, 0x20000u32, 0xE0001u32,
+    0x10FFFFu32,
+]
+
+priv const SAMPLE_TEXTS: [str; 17] = [
+    "Hello, world!",
+    "The quick (brown) fox.",
+    "Hello world. How are you?",
+    "Mr. Fox jumped. [...] The dog was too lazy.",
+    "\u{0645}\u{0631}\u{062D}\u{0628}\u{0627} \u{0628}\u{0627}\u{0644}\u{0639}\u{0627}\u{0644}\u{0645} 123",
+    "abc \u{05D0}\u{05D1}\u{05D2} def 42",
+    "123 \u{05D0}\u{05D1}\u{05D2} \u{0627}\u{0628}\u{062C}",
+    "\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}\u{3068}English",
+    "\u{1F600}\u{1F468}\u{200D}\u{1F468}\u{200D}\u{1F466} emoji mix!",
+    "The quick (brown) fox. [...] \u{0645}\u{0631}\u{062D}\u{0628}\u{0627} \u{1F680}",
+    "a b \nc",
+    "a b\nc",
+    "I\u{00AD}X foo\u{200B}bar",
+    "abc\u{202B}DEF\u{202C}ghi",
+    "\u{05D0}(\u{05D1})\u{05D2}.",
+    "caf\u{00E9} \u{0301} \u{00A0} \u{2FF0} \u{E0001}",
+    "Blood port benchmark: \u{0645}\u{0631}\u{062D}\u{0628}\u{0627} \u{05D0}\u{05D1}\u{05D2} \u{4E2D}\u{6587}\u{30AB}\u{30BF}\u{30AB}\u{30CA} \u{1F600} 12345. Next sentence follows here. \u{0627}\u{0628}\u{062C}!",
+]
+
+/// Run the fixed workload `iterations` times and return the rolling checksum.
+pub fn bench_workload(iterations: u64) -> u64 {
+    let acc: u64 = BENCH_FNV_OFFSET
+    for _i in 0..iterations {
+        acc = bench_batch(acc)
+    }
+    acc
+}
+
+/// `blood bench` entry point: one fixed workload per step.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0u64
+    while b.step() {
+        acc = bench_workload(1u64)
+    }
+    acc
+}
+
+priv fn bench_batch(acc: u64) -> u64 {
+    let h: u64 = acc
+    for cp in SAMPLE_CPS {
+        h = mix_point(h, cp)
+    }
+    for s in SAMPLE_TEXTS {
+        h = mix_text(h, s)
+    }
+    h
+}
+
+@inline
+priv fn bench_mix(h: u64, v: u64) -> u64 {
+    (h ^ v).wrapping_mul(BENCH_FNV_PRIME)
+}
+
+priv fn mix_point(h: u64, cp: u32) -> u64 {
+    let bits: u64 = 0u64
+    if is_xid_start(cp) { bits |= 1u64 }
+    if is_xid_continue(cp) { bits |= 2u64 }
+    bits |= category_code(category(cp)) * 4u64
+    if is_emoji(cp) { bits |= 32u64 }
+    bits |= bidi_code(bidi_class(cp)) * 64u64
+    bits |= break_code(linebreak_class(cp)) * 2048u64
+    if is_prohibited(cp) { bits |= 131072u64 }
+    if is_unassigned(cp) { bits |= 262144u64 }
+    if is_letter(cp) { bits |= 524288u64 }
+    if is_mark(cp) { bits |= 1048576u64 }
+    if is_number(cp) { bits |= 2097152u64 }
+    if is_punctuation(cp) { bits |= 4194304u64 }
+    if is_symbol(cp) { bits |= 8388608u64 }
+    if is_separator(cp) { bits |= 16777216u64 }
+    if is_other(cp) { bits |= 33554432u64 }
+    bench_mix(h, bits)
+}
+
+priv fn mix_text(h: u64, s: str) -> u64 {
+    let hh: u64 = h
+    let reordered: str = reorder_line(s)
+    hh = mix_str(hh, reordered)
+    let breaks: Vec<u64> = break_opportunities(s)
+    hh = mix_offsets(hh, breaks)
+    let words: Vec<u64> = word_boundaries(s)
+    hh = mix_offsets(hh, words)
+    let sents: Vec<u64> = sentence_boundaries(s)
+    hh = mix_offsets(hh, sents)
+    let mapped: str = map(s)
+    hh = mix_str(hh, mapped)
+    if check_prohibited(s) {
+        hh = bench_mix(hh, 1u64)
+    } else {
+        hh = bench_mix(hh, 0u64)
+    }
+    if check_bidi(s) {
+        hh = bench_mix(hh, 1u64)
+    } else {
+        hh = bench_mix(hh, 0u64)
+    }
+    hh
+}
+
+priv fn mix_str(h: u64, s: str) -> u64 {
+    let hh: u64 = bench_mix(h, s.len())
+    for c: u32 in s.chars() {
+        hh = bench_mix(hh, c.to_u64())
+    }
+    hh
+}
+
+priv fn mix_offsets(h: u64, xs: Vec<u64>) -> u64 {
+    let hh: u64 = bench_mix(h, xs.len())
+    for x in xs {
+        hh = bench_mix(hh, x)
+    }
+    hh
+}
+
+priv fn category_code(c: Category) -> u64 {
+    match c {
+        .Letter => 0u64,
+        .Mark => 1u64,
+        .Number => 2u64,
+        .Punctuation => 3u64,
+        .Symbol => 4u64,
+        .Separator => 5u64,
+        .Other => 6u64,
+    }
+}
+
+priv fn bidi_code(c: BidiClass) -> u64 {
+    match c {
+        .L => 0u64,
+        .R => 1u64,
+        .AL => 2u64,
+        .EN => 3u64,
+        .ES => 4u64,
+        .ET => 5u64,
+        .AN => 6u64,
+        .CS => 7u64,
+        .NSM => 8u64,
+        .BN => 9u64,
+        .B => 10u64,
+        .S => 11u64,
+        .WS => 12u64,
+        .ON => 13u64,
+        .LRE => 14u64,
+        .LRO => 15u64,
+        .RLE => 16u64,
+        .RLO => 17u64,
+        .PDF => 18u64,
+        .LRI => 19u64,
+        .RLI => 20u64,
+        .FSI => 21u64,
+        .PDI => 22u64,
+    }
+}
+
+priv fn break_code(c: BreakClass) -> u64 {
+    match c {
+        .Mandatory => 0u64,
+        .CarriageReturn => 1u64,
+        .LineFeed => 2u64,
+        .CombiningMark => 3u64,
+        .NextLine => 4u64,
+        .Surrogate => 5u64,
+        .WordJoiner => 6u64,
+        .ZeroWidthSpace => 7u64,
+        .NonBreakingGlue => 8u64,
+        .Space => 9u64,
+        .ZeroWidthJoiner => 10u64,
+        .BeforeAndAfter => 11u64,
+        .After => 12u64,
+        .Before => 13u64,
+        .Hyphen => 14u64,
+        .Contingent => 15u64,
+        .ClosePunctuation => 16u64,
+        .CloseParenthesis => 17u64,
+        .Exclamation => 18u64,
+        .Inseparable => 19u64,
+        .NonStarter => 20u64,
+        .OpenPunctuation => 21u64,
+        .Quotation => 22u64,
+        .InfixSeparator => 23u64,
+        .Numeric => 24u64,
+        .Postfix => 25u64,
+        .Prefix => 26u64,
+        .Symbol => 27u64,
+        .Ambiguous => 28u64,
+        .Alphabetic => 29u64,
+        .ConditionalJapaneseStarter => 30u64,
+        .EmojiBase => 31u64,
+        .EmojiModifier => 32u64,
+        .HangulLvSyllable => 33u64,
+        .HangulLvtSyllable => 34u64,
+        .HebrewLetter => 35u64,
+        .Ideographic => 36u64,
+        .HangulLJamo => 37u64,
+        .HangulVJamo => 38u64,
+        .HangulTJamo => 39u64,
+        .RegionalIndicator => 40u64,
+        .ComplexContext => 41u64,
+        .Unknown => 42u64,
+    }
+}

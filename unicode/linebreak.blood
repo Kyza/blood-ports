@@ -82,7 +82,7 @@ pub fn linebreak_class(c: u32) -> BreakClass {
 /// Byte offsets at which a line break is allowed in `s`, including end-of-text.
 /// Break offsets are the index of the character succeeding the break.
 pub fn break_opportunities(s: str) -> Vec<u64> {
-    let out: Vec<u64> = []
+    let out: Vec<u64> = Vec.with_capacity<u64>(s.len() + 1u64)
     let state: u64 = LINEBREAK_SOT
     let was_zwj: bool = false
     let at: u64 = 0u64
@@ -111,6 +111,7 @@ pub fn break_opportunities(s: str) -> Vec<u64> {
 }
 
 /// Look up the Line_Break class index in the ported trie.
+@inline
 priv fn linebreak_class_index(c: u32) -> u8 {
     let data_pos: u32 = 0u32
     if c < BMP_LIMIT {

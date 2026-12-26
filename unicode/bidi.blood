@@ -76,16 +76,32 @@ pub fn bidi_class(c: u32) -> BidiClass {
 /// Reorder `s` for display using a simplified UAX #9.
 /// Returns the characters in visual order, paragraph by paragraph.
 pub fn reorder_line(s: str) -> str {
-    let cps: Vec<u32> = char_codepoints(s)
-    let n: u64 = cps.len()
-    let out: str = ""
-    if n == 0u64 {
-        return out
+    if s.len() == 0u64 {
+        return ""
     }
-    let classes: Vec<u8> = []
-    for c in cps {
+    // Fast path: without any RTL strong/weak type, RTL embedding/override/isolate, every
+    // resolved level is even, so L2 is the identity and the visual order is the logical order.
+    let may_reorder: bool = for c: u32 in s.chars() {
+        let cl: u8 = bidi_index_of(c)
+        if cl == BC_R || cl == BC_AL || cl == BC_AN || cl == BC_RLE || cl == BC_RLO
+            || cl == BC_RLI || cl == BC_FSI {
+            break true
+        }
+    } else {
+        false
+    }
+    if !may_reorder {
+        return s.clone()
+    }
+    let cap: u64 = s.len() + 1u64
+    let cps: Vec<u32> = Vec.with_capacity<u32>(cap)
+    let classes: Vec<u8> = Vec.with_capacity<u8>(cap)
+    for c: u32 in s.chars() {
+        cps.push(c)
         classes.push(bidi_index_of(c))
     }
+    let n: u64 = cps.len()
+    let out: std.text.Builder = std.text.Builder.with_capacity(s.len())
     let pstart: u64 = 0
     while pstart < n {
         let pend: u64 = pstart
@@ -100,7 +116,7 @@ pub fn reorder_line(s: str) -> str {
         reorder_paragraph(mut out, cps, classes, pstart, pend)
         pstart = pend
     }
-    out
+    out.finish()
 }
 
 /// Look up the Bidi_Class index (0..=22) in the ported range table.
@@ -112,9 +128,9 @@ priv fn bidi_index_of(c: u32) -> u8 {
 }
 
 /// Reorder one paragraph, appending the visual order to `out`.
-priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u64, to: u64) {
+priv fn reorder_paragraph(mut out: std.text.Builder, cps: Vec<u32>, classes: Vec<u8>, from: u64, to: u64) {
     let n: u64 = to - from
-    let pclasses: Vec<u8> = []
+    let pclasses: Vec<u8> = Vec.with_capacity<u8>(n)
     for i in from..to {
         pclasses.push(classes[i])
     }
@@ -135,21 +151,21 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
     // X5c: FSI becomes LRI or RLI according to the first strong character before its
     // matching PDI.
     resolve_fsi(mut pclasses)
-    let pc: Vec<u8> = []
+    let pc: Vec<u8> = Vec.with_capacity<u8>(n)
     for i in 0..n {
         pc.push(pclasses[i])
     }
 
     // X1-X8: explicit embedding levels.
-    let levels: Vec<u64> = []
+    let levels: Vec<u64> = Vec.with_capacity<u64>(n)
     for _i in 0..n {
         levels.push(plevel)
     }
     compute_explicit(pclasses, mut pc, mut levels, plevel)
 
     // BD7: level runs.
-    let runs_start: Vec<u64> = []
-    let runs_end: Vec<u64> = []
+    let runs_start: Vec<u64> = Vec.with_capacity<u64>(n + 1u64)
+    let runs_end: Vec<u64> = Vec.with_capacity<u64>(n + 1u64)
     let cur_level: u64 = levels[0]
     let cur_start: u64 = 0u64
     for i in 0..n {
@@ -167,8 +183,8 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
     let run_count: u64 = runs_start.len()
 
     // BD13: isolating run sequences (sequence id per run).
-    let seq_of_run: Vec<u64> = []
-    let open_stack: Vec<u64> = []
+    let seq_of_run: Vec<u64> = Vec.with_capacity<u64>(run_count)
+    let open_stack: Vec<u64> = Vec.with_capacity<u64>(8u64)
     let next_seq: u64 = 0u64
     for r in 0..run_count {
         let start_class: u8 = pclasses[runs_start[r]]
@@ -198,7 +214,7 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
     // X10 + W1-W7 + N1-N2 per isolating run sequence.
     let seq_count: u64 = next_seq
     for sid in 0..seq_count {
-        let seq_idx: Vec<u64> = []
+        let seq_idx: Vec<u64> = Vec.with_capacity<u64>(n)
         let first_run: u64 = 0u64
         let last_run: u64 = 0u64
         let seen: bool = false
@@ -246,7 +262,7 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
         let eos: u8 = if max_u64(end_level, succ_level) % 2 == 1u64 { BC_R } else { BC_L }
 
         // Non-BN indices in sequence order.
-        let order: Vec<u64> = []
+        let order: Vec<u64> = Vec.with_capacity<u64>(seq_idx.len())
         for idx in seq_idx {
             if pc[idx] != BC_BN {
                 order.push(idx)
@@ -332,7 +348,7 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
     }
     if !any_rtl {
         for i in 0..n {
-            std.text.push_scalar(mut out, cps[from + i])
+            let _ = out.push_scalar(cps[from + i])
         }
         return
     }
@@ -347,7 +363,7 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
         }
     }
     let lowest_odd: u64 = min_level | 1u64
-    let order: Vec<u64> = []
+    let order: Vec<u64> = Vec.with_capacity<u64>(n)
     for i in 0..n {
         order.push(i)
     }
@@ -369,7 +385,7 @@ priv fn reorder_paragraph(mut out: str, cps: Vec<u32>, classes: Vec<u8>, from: u
         m -= 1u64
     }
     for t in 0..n {
-        std.text.push_scalar(mut out, cps[from + order[t]])
+        let _ = out.push_scalar(cps[from + order[t]])
     }
 }
 
@@ -516,19 +532,16 @@ priv fn resolve_weak(order: Vec<u64>, mut pc: Vec<u8>, sos: u8) {
         prev = pc[i]
     }
     // W2: EN -> AN after a strong AL.
-    let w2_src: Vec<u8> = []
-    for k in 0..m {
-        w2_src.push(pc[order[k]])
-    }
     let last_al: bool = false
     for k in 0..m {
         let i: u64 = order[k]
-        if pc[i] == BC_EN && last_al {
+        let cur: u8 = pc[i]
+        if cur == BC_EN && last_al {
             pc[i] = BC_AN
         }
-        if w2_src[k] == BC_L || w2_src[k] == BC_R {
+        if cur == BC_L || cur == BC_R {
             last_al = false
-        } else if w2_src[k] == BC_AL {
+        } else if cur == BC_AL {
             last_al = true
         }
     }
@@ -540,16 +553,14 @@ priv fn resolve_weak(order: Vec<u64>, mut pc: Vec<u8>, sos: u8) {
         }
     }
     // W4: ES between EN/EN -> EN; CS between EN/EN -> EN, between AN/AN -> AN.
-    let w4_in: Vec<u8> = []
-    for k in 0..m {
-        w4_in.push(pc[order[k]])
-    }
+    // Reading pc in place is equivalent to snapshotting: a class changed by W4 is ES/CS -> EN/AN,
+    // and a neighbor can only have changed if this position was already EN/AN.
     if m >= 3u64 {
         for k in 1..(m - 1u64) {
             let i: u64 = order[k]
-            let p: u8 = w4_in[k - 1u64]
-            let cu: u8 = w4_in[k]
-            let nx: u8 = w4_in[k + 1u64]
+            let p: u8 = pc[order[k - 1u64]]
+            let cu: u8 = pc[i]
+            let nx: u8 = pc[order[k + 1u64]]
             if cu == BC_ES && p == BC_EN && nx == BC_EN {
                 pc[i] = BC_EN
             } else if cu == BC_CS {
