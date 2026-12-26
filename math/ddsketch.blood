@@ -1,0 +1,204 @@
+/// A DDSketch quantile sketch with relative-error guarantees.
+///
+/// Ported from sketches-ddsketch 0.4.2 (`src/config.rs`, `src/ddsketch.rs`), Apache-2.0,
+/// Copyright Mike Heffner. Uses the upstream logarithmic mapping
+/// `gamma = (1 + alpha) / (1 - alpha)`, `key = floor(ln(|v|) / ln(gamma))`,
+/// `value = gamma^key * 2*gamma/(1 + gamma)`.
+///
+/// Differences from upstream: bins are a sorted `(key, count)` vector instead of the
+/// collapsing dense store (no `max_num_bins` limit), and there is no binary encoding.
+/// Negative values are handled symmetrically like upstream. `quantile` returns
+/// `std.f64.NAN` for an empty sketch or for `q` outside `[0, 1]` instead of the upstream
+/// `Result<Option<f64>>`.
+namespace math
+
+/// Errors raised by `DDSketch.new` and `DDSketch.merge`.
+@derive(Eq)
+pub enum Error {
+    /// `relative_accuracy` was not in the open interval `(0, 1)`.
+    InvalidRelativeAccuracy
+    /// Merging two sketches with different `relative_accuracy`.
+    IncompatibleMerge
+}
+
+/// Sorted key/count histogram backing one side of a `DDSketch`.
+priv struct BinStore {
+    keys: Vec<i64>
+    counts: Vec<u64>
+    total: u64
+}
+
+priv fn BinStore.new() -> BinStore {
+    BinStore { keys: Vec.new<i64>(), counts: Vec.new<u64>(), total: 0u64 }
+}
+
+/// Adds `count` occurrences to bin `key`, keeping `keys` sorted.
+priv fn BinStore.add_count(mut s: BinStore, key: i64, count: u64) {
+    let n: u64 = s.keys.len()
+    let pos: u64 = 0
+    while pos < n && s.keys[pos] < key {
+        pos += 1
+    }
+    if pos < n && s.keys[pos] == key {
+        s.counts[pos] += count
+    } else {
+        s.keys.push(key)
+        s.counts.push(count)
+        let i: u64 = n
+        while i > pos {
+            s.keys[i] = s.keys[i - 1]
+            s.counts[i] = s.counts[i - 1]
+            i -= 1
+        }
+        s.keys[pos] = key
+        s.counts[pos] = count
+    }
+    s.total += count
+}
+
+/// Merges all bins of `other` into `s`.
+priv fn BinStore.merge(mut s: BinStore, other: BinStore) {
+    for i in 0..other.keys.len() {
+        s.add_count(other.keys[i], other.counts[i])
+    }
+}
+
+/// Key of the bin holding the 0-based `rank`-th smallest observation.
+priv fn BinStore.key_at_rank(s: BinStore, rank: u64) -> i64 {
+    let seen: u64 = 0
+    for i in 0..s.keys.len() {
+        seen += s.counts[i]
+        if seen > rank {
+            return s.keys[i]
+        }
+    }
+    if s.keys.len() == 0 {
+        0
+    } else {
+        s.keys[s.keys.len() - 1]
+    }
+}
+
+/// A DDSketch with relative accuracy `alpha`.
+pub struct DDSketch {
+    priv alpha: f64
+    priv gamma: f64
+    priv gamma_ln: f64
+    priv min_value: f64
+    priv positive: BinStore
+    priv negative: BinStore
+    priv min: f64
+    priv max: f64
+    priv sum: f64
+    priv zero_count: u64
+    priv total: u64
+}
+
+/// Creates an empty sketch. `relative_accuracy` must satisfy `0 < relative_accuracy < 1`
+/// (the upstream default is `0.01`); otherwise fails with `Error.InvalidRelativeAccuracy`.
+/// Values with `|v| <= 1.0e-9` are counted in the zero bucket, matching upstream's default
+/// `min_value`.
+pub fn DDSketch.new(relative_accuracy: f64) -> DDSketch fails { Error } {
+    if !(relative_accuracy > 0.0) || !(relative_accuracy < 1.0) {
+        fail Error.InvalidRelativeAccuracy
+    }
+    let gamma: f64 = (1.0 + relative_accuracy) / (1.0 - relative_accuracy)
+    DDSketch {
+        alpha: relative_accuracy,
+        gamma,
+        gamma_ln: gamma.ln(),
+        min_value: 1.0e-9,
+        positive: BinStore.new(),
+        negative: BinStore.new(),
+        min: std.f64.INFINITY,
+        max: std.f64.NEG_INFINITY,
+        sum: 0.0,
+        zero_count: 0u64,
+        total: 0u64,
+    }
+}
+
+/// Logarithmic bucket key for a positive value.
+priv fn DDSketch.key(s: DDSketch, value: f64) -> i64 {
+    (value.ln() / s.gamma_ln).floor().to_i64()
+}
+
+/// Representative value of bucket `key`: `gamma^key * 2*gamma/(1 + gamma)`.
+priv fn DDSketch.value(s: DDSketch, key: i64) -> f64 {
+    ((key.to_f64()) * s.gamma_ln).exp() * (2.0 * s.gamma / (1.0 + s.gamma))
+}
+
+/// Adds one observation. Positive and negative values go into their own stores; values in
+/// `[-min_value, min_value]` increment the zero count.
+pub fn DDSketch.add(mut s: DDSketch, value: f64) {
+    if value > s.min_value {
+        let key: i64 = s.key(value)
+        s.positive.add_count(key, 1u64)
+    } else if value < -s.min_value {
+        let key: i64 = s.key(-value)
+        s.negative.add_count(key, 1u64)
+    } else {
+        s.zero_count += 1u64
+    }
+    if value < s.min {
+        s.min = value
+    }
+    if value > s.max {
+        s.max = value
+    }
+    s.sum += value
+    s.total += 1u64
+}
+
+/// Number of observations added (including merged ones).
+pub fn DDSketch.count(s: DDSketch) -> u64 {
+    s.total
+}
+
+/// Estimated value at quantile `q` in `[0, 1]`, within `alpha` relative error of the true
+/// rank value. Returns `std.f64.NAN` when the sketch is empty or `q` is outside `[0, 1]`.
+pub fn DDSketch.quantile(s: DDSketch, q: f64) -> f64 {
+    if !(q >= 0.0) || !(q <= 1.0) || s.total == 0 {
+        return std.f64.NAN
+    }
+    if q == 0.0 {
+        return s.min
+    }
+    if q == 1.0 {
+        return s.max
+    }
+    let rank: u64 = (q * (s.total.to_f64() - 1.0)).to_u64()
+    if rank < s.negative.total {
+        let reversed_rank: u64 = s.negative.total - rank - 1
+        return -s.value(s.negative.key_at_rank(reversed_rank))
+    } else if rank < s.zero_count + s.negative.total {
+        return 0.0
+    }
+    let key: i64 = s.positive.key_at_rank(rank - s.zero_count - s.negative.total)
+    s.value(key)
+}
+
+/// Merges `other` into `s`. Fails with `Error.IncompatibleMerge` when the two sketches were
+/// created with different relative accuracies. `other` is left unchanged.
+pub fn DDSketch.merge(mut s: DDSketch, other: DDSketch) fails { Error } {
+    if s.alpha != other.alpha {
+        fail Error.IncompatibleMerge
+    }
+    let was_empty: bool = s.total == 0
+    s.positive.merge(other.positive)
+    s.negative.merge(other.negative)
+    s.zero_count += other.zero_count
+    s.total += other.total
+    if was_empty {
+        s.min = other.min
+        s.max = other.max
+    } else if other.total != 0 {
+        if other.min < s.min {
+            s.min = other.min
+        }
+        if other.max > s.max {
+            s.max = other.max
+        }
+    }
+    s.sum += other.sum
+}

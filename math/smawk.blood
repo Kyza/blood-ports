@@ -1,0 +1,168 @@
+/// SMAWK (Aggarwal, Klawe, Moran, Shor and Wilber, 1987) minima in totally monotone matrices.
+///
+/// Ported from smawk 0.3.3 (`src/lib.rs`, `smawk_inner`), MIT, Copyright Martin Geisler.
+/// The Rust crate works over a generic `Matrix` trait and closures; this port is concrete over
+/// `Vec<Vec<i64>>` and selects row/column access with a `transposed` flag. The reduction,
+/// odd-column recursion and interpolation are unchanged (O(rows + cols) matrix probes).
+/// Empty matrices (0 rows or 0 columns) return an empty result instead of trapping.
+namespace math
+
+/// Reads matrix cell `(r, c)`; when `transposed`, `r` indexes columns and `c` indexes rows.
+@inline
+priv fn smawk_cell(matrix: Vec<Vec<i64>>, transposed: bool, r: u64, c: u64) -> i64 {
+    if transposed { matrix[c][r] } else { matrix[r][c] }
+}
+
+/// Core SMAWK recursion: fills `minima[col]` with the smallest row index attaining the minimum
+/// in each column of the subproblem `rows[rows_start..rows_end] x cols[cols_start..cols_end]`.
+/// `rows_scratch` and `cols_scratch` are shared scratchpads: the reduction stack lives at
+/// `rows_scratch[rows_end..]` and reduced odd columns at `cols_scratch[cols_end..]`.
+priv fn smawk_inner(
+    matrix: Vec<Vec<i64>>,
+    transposed: bool,
+    mut rows_scratch: Vec<u64>,
+    rows_start: u64,
+    rows_end: u64,
+    mut cols_scratch: Vec<u64>,
+    cols_start: u64,
+    cols_end: u64,
+    mut minima: Vec<u64>,
+) {
+    if cols_start == cols_end {
+        return
+    }
+
+    let cols_len: u64 = cols_end - cols_start
+    let stack_start: u64 = rows_end
+    let odd_cols_start: u64 = cols_end
+    let odd_cols_len: u64 = cols_len / 2
+
+    // Reduction: keep a row only when it improves on the stack top for some column.
+    let stack_len: u64 = 0
+    for i in rows_start..rows_end {
+        let r: u64 = rows_scratch[i]
+        while stack_len > 0 {
+            let stack_top: u64 = rows_scratch[stack_start + stack_len - 1]
+            let col: u64 = cols_scratch[cols_start + stack_len - 1]
+            if smawk_cell(matrix, transposed, stack_top, col) > smawk_cell(matrix, transposed, r, col) {
+                stack_len -= 1
+            } else {
+                break
+            }
+        }
+        if stack_len < cols_len {
+            rows_scratch[stack_start + stack_len] = r
+            stack_len += 1
+        }
+    }
+
+    // Recurse on the odd-indexed columns.
+    for idx in 0..odd_cols_len {
+        cols_scratch[odd_cols_start + idx] = cols_scratch[cols_start + 2 * idx + 1]
+    }
+    smawk_inner(
+        matrix,
+        transposed,
+        mut rows_scratch,
+        stack_start,
+        stack_start + stack_len,
+        mut cols_scratch,
+        odd_cols_start,
+        odd_cols_start + odd_cols_len,
+        mut minima,
+    )
+
+    // Interpolation: fill in even columns between the odd-column minima.
+    let r: u64 = 0
+    for c in 0..cols_len {
+        if c % 2 == 0 {
+            let col: u64 = cols_scratch[cols_start + c]
+            let row: u64 = rows_scratch[stack_start + r]
+            let last_row: u64 = if c == cols_len - 1 {
+                rows_scratch[stack_start + stack_len - 1]
+            } else {
+                minima[cols_scratch[cols_start + c + 1]]
+            }
+            let best_row: u64 = row
+            let best_val: i64 = smawk_cell(matrix, transposed, row, col)
+            while row != last_row && r < stack_len - 1 {
+                r += 1
+                row = rows_scratch[stack_start + r]
+                let v: i64 = smawk_cell(matrix, transposed, row, col)
+                if v < best_val || (v == best_val && row < best_row) {
+                    best_val = v
+                    best_row = row
+                }
+            }
+            minima[col] = best_row
+        }
+    }
+}
+
+/// Minimum column index of each row of a totally monotone matrix; smallest index on ties.
+/// Returns an empty vector when the matrix has 0 rows or 0 columns.
+pub fn row_minima(matrix: Vec<Vec<i64>>) -> Vec<u64> {
+    let nrows: u64 = matrix.len()
+    if nrows == 0 {
+        return Vec.new<u64>()
+    }
+    let ncols: u64 = matrix[0].len()
+    if ncols == 0 {
+        return Vec.new<u64>()
+    }
+    let minima: Vec<u64> = Vec.filled<u64>(nrows, 0u64)
+    let rows_scratch: Vec<u64> = Vec.filled<u64>(ncols + 2 * nrows, 0u64)
+    for i in 0..ncols {
+        rows_scratch[i] = i
+    }
+    let cols_scratch: Vec<u64> = Vec.filled<u64>(2 * nrows, 0u64)
+    for i in 0..nrows {
+        cols_scratch[i] = i
+    }
+    smawk_inner(
+        matrix,
+        true,
+        mut rows_scratch,
+        0u64,
+        ncols,
+        mut cols_scratch,
+        0u64,
+        nrows,
+        mut minima,
+    )
+    minima
+}
+
+/// Minimum row index of each column of a totally monotone matrix; smallest index on ties.
+/// Returns an empty vector when the matrix has 0 rows or 0 columns.
+pub fn column_minima(matrix: Vec<Vec<i64>>) -> Vec<u64> {
+    let nrows: u64 = matrix.len()
+    if nrows == 0 {
+        return Vec.new<u64>()
+    }
+    let ncols: u64 = matrix[0].len()
+    if ncols == 0 {
+        return Vec.new<u64>()
+    }
+    let minima: Vec<u64> = Vec.filled<u64>(ncols, 0u64)
+    let rows_scratch: Vec<u64> = Vec.filled<u64>(nrows + 2 * ncols, 0u64)
+    for i in 0..nrows {
+        rows_scratch[i] = i
+    }
+    let cols_scratch: Vec<u64> = Vec.filled<u64>(2 * ncols, 0u64)
+    for i in 0..ncols {
+        cols_scratch[i] = i
+    }
+    smawk_inner(
+        matrix,
+        false,
+        mut rows_scratch,
+        0u64,
+        nrows,
+        mut cols_scratch,
+        0u64,
+        ncols,
+        mut minima,
+    )
+    minima
+}
