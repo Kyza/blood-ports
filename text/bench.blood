@@ -1,0 +1,266 @@
+// Benchmark workload for the `text` package.
+//
+// One iteration exercises every ported crate: heck, convert_case and Inflector
+// (case.blood), strsim (strsim.blood), shlex (shlex.blood), mime (mime.blood),
+// email_address (email.blood), textwrap (textwrap.blood), unindent (unindent.blood)
+// and comfy-table (comfy_table.blood). The rolling FNV-1a checksum is byte-for-byte
+// reproducible by the matching Rust reference harness.
+namespace text
+
+priv const BENCH_FNV_OFFSET: u64 = 14695981039346656037u64
+priv const BENCH_FNV_PRIME: u64 = 1099511628211u64
+
+priv fn bench_mix(acc: u64, v: u64) -> u64 {
+    (acc ^ v).wrapping_mul(BENCH_FNV_PRIME)
+}
+
+priv fn bench_mix_str(acc: u64, s: str) -> u64 {
+    let h: u64 = acc
+    let b: [u8] = s
+    for i in 0..b.len() {
+        h = (h ^ b[i].to_u64()).wrapping_mul(BENCH_FNV_PRIME)
+    }
+    h
+}
+
+priv fn bench_mix_f64(acc: u64, x: f64) -> u64 {
+    bench_mix(acc, (x * 1_000_000_000.0).to_u64())
+}
+
+priv fn bench_mime_or_plain(s: str) -> Mime {
+    Mime.parse(s) catch {
+        Error { .. } => text_plain()
+    }
+}
+
+priv fn bench_email_str(s: str) -> str {
+    let e: EmailAddress = EmailAddress.parse(s) catch {
+        Error { .. } => return ""
+    }
+    to_str(e)
+}
+
+/// Runs one fixed batch of every ported crate and rolls `acc0` over all outputs.
+priv fn bench_batch(acc0: u64) -> u64 {
+    let acc: u64 = acc0
+
+    // heck: case functions over realistic identifiers.
+    let case_inputs: [str; 8] = [
+        "XMLHttpRequest",
+        "user_id",
+        "my-first_file",
+        "HTTPServer",
+        "MixedUP CamelCase with some Spaces",
+        "SHOUTY_SNAKE_CASE",
+        "We have always lived in slums and holes in the wall",
+        "kebab-case",
+    ]
+    for s in case_inputs {
+        acc = bench_mix_str(acc, to_snake(s))
+        acc = bench_mix_str(acc, to_screaming_snake(s))
+        acc = bench_mix_str(acc, to_kebab(s))
+        acc = bench_mix_str(acc, to_pascal(s))
+        acc = bench_mix_str(acc, to_camel(s))
+        acc = bench_mix_str(acc, to_title(s))
+        acc = bench_mix_str(acc, to_train(s))
+        acc = bench_mix_str(acc, to_sentence(s))
+        acc = bench_mix_str(acc, to_upper(s))
+        acc = bench_mix_str(acc, to_lower(s))
+    }
+
+    // convert_case: every Case variant through to_case.
+    let cc_inputs: [str; 4] = [
+        "variable_name",
+        "some-pascalCase words",
+        "HTTPServer",
+        "MixedUP CamelCase with some Spaces",
+    ]
+    for s in cc_inputs {
+        acc = bench_mix_str(acc, to_case(s, .Snake))
+        acc = bench_mix_str(acc, to_case(s, .ScreamingSnake))
+        acc = bench_mix_str(acc, to_case(s, .Kebab))
+        acc = bench_mix_str(acc, to_case(s, .Pascal))
+        acc = bench_mix_str(acc, to_case(s, .Camel))
+        acc = bench_mix_str(acc, to_case(s, .Title))
+        acc = bench_mix_str(acc, to_case(s, .Train))
+        acc = bench_mix_str(acc, to_case(s, .Sentence))
+        acc = bench_mix_str(acc, to_case(s, .Upper))
+        acc = bench_mix_str(acc, to_case(s, .Lower))
+    }
+
+    // Inflector: pluralize and singularize.
+    let nouns: [str; 10] = [
+        "box", "crate", "city", "matrix", "test", "sheep", "news", "series", "quiz", "status",
+    ]
+    for w in nouns {
+        acc = bench_mix_str(acc, pluralize(w))
+        acc = bench_mix_str(acc, singularize(w))
+    }
+    let plurals: [str; 6] = ["boxes", "crates", "cities", "matrices", "tests", "quizzes"]
+    for w in plurals {
+        acc = bench_mix_str(acc, singularize(w))
+    }
+
+    // strsim: every metric over six pairs, including multibyte scalars.
+    let pairs: [str; 12] = [
+        "kitten", "sitting",
+        "Friedrich Nietzsche", "Jean-Paul Sartre",
+        "martha", "marhta",
+        "feris", "ferris",
+        "abcdefghijkl", "bacedfgihjlk",
+        "öঙ香", "abc",
+    ]
+    for i in 0..6u64 {
+        let a: str = pairs[i * 2u64]
+        let b: str = pairs[i * 2u64 + 1u64]
+        let ham: Option<u64> = hamming(a, b)
+        if ham is .Some(v) {
+            acc = bench_mix(acc, 1u64)
+            acc = bench_mix(acc, v)
+        } else {
+            acc = bench_mix(acc, 0u64)
+        }
+        acc = bench_mix(acc, levenshtein(a, b))
+        acc = bench_mix(acc, damerau_levenshtein(a, b))
+        acc = bench_mix(acc, osa_distance(a, b))
+        acc = bench_mix_f64(acc, jaro(a, b))
+        acc = bench_mix_f64(acc, jaro_winkler(a, b))
+        acc = bench_mix_f64(acc, sorensen_dice(a, b))
+    }
+
+    // shlex: quoted args, escaped space, comments, unmatched quote, byte split.
+    let commands: [str; 4] = [
+        "ffmpeg -i \"input file.mp4\" -c:v libx264 -crf 18 'out file.mp4'",
+        "echo foo\\ bar # trailing comment",
+        "tar -czf archive.tar.gz dir1 dir2",
+        "ls -la \"unclosed",
+    ]
+    for cmd in commands {
+        let parts: Option<Vec<str>> = split(cmd)
+        if parts is .Some(tokens) {
+            acc = bench_mix(acc, 1u64)
+            acc = bench_mix(acc, tokens.len())
+            for tok in tokens {
+                acc = bench_mix_str(acc, tok)
+            }
+        } else {
+            acc = bench_mix(acc, 0u64)
+        }
+    }
+    let raw_cmd: [u8] = "echo hello\\ world 'a b'"
+    let bparts: Option<Vec<Vec<u8>>> = split_bytes(raw_cmd)
+    if bparts is .Some(tokens) {
+        acc = bench_mix(acc, tokens.len())
+        for tok in tokens {
+            acc = bench_mix(acc, tok.len())
+            for j in 0..tok.len() {
+                acc = bench_mix(acc, tok[j].to_u64())
+            }
+        }
+    } else {
+        acc = bench_mix(acc, 0u64)
+    }
+
+    // mime: parse, accessors, params, to_str, constants.
+    let mime_inputs: [str; 6] = [
+        "text/plain; charset=utf-8",
+        "multipart/form-data; boundary=ABCDEFG",
+        "application/json",
+        "image/svg+xml",
+        "text/html; charset=ISO-8859-1",
+        "*/*",
+    ]
+    for s in mime_inputs {
+        let m: Mime = bench_mime_or_plain(s)
+        acc = bench_mix_str(acc, m.kind())
+        acc = bench_mix_str(acc, m.subtype())
+        acc = bench_mix_str(acc, m.suffix())
+        acc = bench_mix_str(acc, m.essence())
+        acc = bench_mix_str(acc, m.to_str())
+        let cs: Option<str> = m.param("charset")
+        if cs is .Some(v) {
+            acc = bench_mix_str(acc, v)
+        } else {
+            acc = bench_mix(acc, 0u64)
+        }
+    }
+    let quoted_mime: Mime = bench_mime_or_plain("text/html; charset=\"UTF-8\"")
+    acc = bench_mix_str(acc, quoted_mime.essence())
+    let qcs: Option<str> = quoted_mime.param("charset")
+    if qcs is .Some(v) {
+        acc = bench_mix_str(acc, v)
+    } else {
+        acc = bench_mix(acc, 0u64)
+    }
+    acc = bench_mix_str(acc, text_plain().to_str())
+    acc = bench_mix_str(acc, octet_stream().to_str())
+
+    // email_address: validation and parsing of valid and invalid addresses.
+    let emails: [str; 8] = [
+        "simple@example.com",
+        "user.name+tag+sorting@example.com",
+        "\"john..doe\"@example.org",
+        "jsmith@[IPv6:2001:db8::1]",
+        "用户@例子.广告",
+        "Simons Email <simon@example.com>",
+        "Abc.example.com",
+        "A@b@c@example.com",
+    ]
+    for s in emails {
+        let ok: bool = is_valid(s)
+        acc = bench_mix(acc, if ok { 1u64 } else { 0u64 })
+        if ok {
+            acc = bench_mix_str(acc, bench_email_str(s))
+        }
+    }
+
+    // textwrap: wrap, fill, long-word breaking, indent, dedent.
+    let para: str = "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump!"
+    let wrapped: Vec<str> = wrap(para, 24u64)
+    for line in wrapped {
+        acc = bench_mix_str(acc, line)
+        acc = bench_mix(acc, line.len())
+    }
+    acc = bench_mix_str(acc, fill(para, 32u64))
+    let wrapped2: Vec<str> = wrap("supercalifragilistic word wrap works", 8u64)
+    for line in wrapped2 {
+        acc = bench_mix_str(acc, line)
+    }
+    let indented: str = indent("first line\nsecond line\n\nthird line", "    ")
+    acc = bench_mix_str(acc, indented)
+    acc = bench_mix_str(acc, dedent(indented))
+    acc = bench_mix_str(acc, dedent("    alpha\n      beta\n\n    gamma"))
+
+    // unindent.
+    let block: str = "\n            line one\n              line two\n\n            line three"
+    acc = bench_mix_str(acc, unindent(block))
+
+    // comfy-table: header + rows (including a multi-line cell) render.
+    let t: Table = Table.new()
+    t.header(["name", "type", "size", "notes"])
+    t.row(["alpha", "text/plain", "128", "single line"])
+    t.row(["beta", "application/json", "1024", "multi\nline\ncell"])
+    t.row(["gamma", "image/svg+xml", "64", "ok"])
+    t.row(["delta-long-name", "text/html", "2048", "trailing note"])
+    acc = bench_mix_str(acc, t.render())
+
+    acc
+}
+
+/// Repeats the fixed workload batch `iterations` times and returns the rolling checksum.
+pub fn bench_workload(iterations: u64) -> u64 {
+    let acc: u64 = BENCH_FNV_OFFSET
+    for _ in 0..iterations {
+        acc = bench_batch(acc)
+    }
+    acc
+}
+
+/// `blood bench` entry point.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0u64
+    while b.step() {
+        acc = acc.wrapping_add(bench_workload(1u64))
+    }
+    acc
+}

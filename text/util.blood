@@ -14,7 +14,7 @@ priv fn max_u64(a: u64, b: u64) -> u64 {
 
 /// Unicode scalars of `s` as raw code points.
 priv fn chars_of(s: str) -> Vec<u32> {
-    let out: Vec<u32> = []
+    let out: Vec<u32> = Vec.with_capacity<u32>(s.len())
     for c in s.chars() {
         out.push(c.to_u64().to_u32())
     }

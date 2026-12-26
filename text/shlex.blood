@@ -55,7 +55,7 @@ priv fn shlex_single(input: [u8], start: u64, mut norm: Vec<u8>) -> Option<u64> 
 /// backslash escapes the next byte (dropping a newline).
 /// Returns `.None` on an unclosed quote or a trailing backslash.
 pub fn split_bytes(input: [u8]) -> Option<Vec<Vec<u8>>> {
-    let words: Vec<Vec<u8>> = []
+    let words: Vec<Vec<u8>> = Vec.with_capacity<Vec<u8>>(8u64)
     let n: u64 = input.len()
     let i: u64 = 0u64
     while i < n {
@@ -70,7 +70,7 @@ pub fn split_bytes(input: [u8]) -> Option<Vec<Vec<u8>>> {
             }
             continue
         }
-        let word: Vec<u8> = []
+        let word: Vec<u8> = Vec.with_capacity<u8>(min_u64(32u64, n - i))
         while i < n {
             let ch: u8 = input[i]
             if ch == ' ' || ch == '\t' || ch == '\n' {
@@ -105,7 +105,7 @@ pub fn split_bytes(input: [u8]) -> Option<Vec<Vec<u8>>> {
 pub fn split(input: str) -> Option<Vec<str>> {
     let bytes: [u8] = input
     let raw: Vec<Vec<u8>> = split_bytes(bytes)?
-    let out: Vec<str> = []
+    let out: Vec<str> = Vec.with_capacity<str>(raw.len())
     for w in raw {
         let s: str = std.text.from_utf8_slice(w) catch {
             std.Malformed { .. } => return .None

@@ -41,12 +41,24 @@ priv enum WordMode {
     Uppercase
 }
 
-/// Splits `s` into words using heck's word-boundary rules: non-alphanumeric
-/// characters are boundaries, an uppercase follows lowercase is a boundary,
-/// and the last uppercase of an acronym run is a boundary when followed by lowercase.
-pub fn split_words(s: str) -> Vec<str> {
-    let words: Vec<str> = []
+/// Byte range of one word inside a source string.
+@derive(Copy)
+priv struct WordSpan {
+    start: u64
+    end: u64
+}
+
+/// Splits `s` into word byte ranges using heck's word-boundary rules:
+/// non-alphanumeric characters are boundaries, an uppercase follows lowercase is a
+/// boundary, and the last uppercase of an acronym run is a boundary when followed by
+/// lowercase.
+priv fn split_spans(s: str) -> Vec<WordSpan> {
     let n: u64 = s.len()
+    if n == 0u64 {
+        let empty: Vec<WordSpan> = []
+        return empty
+    }
+    let words: Vec<WordSpan> = Vec.with_capacity<WordSpan>(s.len() / 6u64 + 2u64)
     let i: u64 = 0u64
     while i < n {
         let d: std.text.Decoded = std.text.decode_char(s, i)
@@ -70,7 +82,7 @@ pub fn split_words(s: str) -> Vec<str> {
             let cur: std.text.Decoded = std.text.decode_char(s, pos)
             let next_pos: u64 = pos + cur.len
             if next_pos >= run_end {
-                words.push(s[init..run_end].clone())
+                words.push(WordSpan { start: init, end: run_end })
                 break
             }
             let nxt: std.text.Decoded = std.text.decode_char(s, next_pos)
@@ -82,11 +94,11 @@ pub fn split_words(s: str) -> Vec<str> {
                 mode
             }
             if next_mode is .Lowercase && is_upper_char(nxt.c) {
-                words.push(s[init..next_pos].clone())
+                words.push(WordSpan { start: init, end: next_pos })
                 init = next_pos
                 mode = .Boundary
             } else if mode is .Uppercase && is_upper_char(cur.c) && is_lower_char(nxt.c) {
-                words.push(s[init..pos].clone())
+                words.push(WordSpan { start: init, end: pos })
                 init = pos
                 mode = .Boundary
             } else {
@@ -98,8 +110,18 @@ pub fn split_words(s: str) -> Vec<str> {
     words
 }
 
-priv fn lower_str(w: str) -> str {
-    let out: str = ""
+/// Splits `s` into words using heck's word-boundary rules.
+pub fn split_words(s: str) -> Vec<str> {
+    let spans: Vec<WordSpan> = split_spans(s)
+    let words: Vec<str> = Vec.with_capacity<str>(spans.len())
+    for span in spans {
+        words.push(s[span.start..span.end].clone())
+    }
+    words
+}
+
+/// Appends `w` lowercased to `out`.
+priv fn push_lower(mut out: str, w: str) {
     let n: u64 = w.len()
     let i: u64 = 0u64
     while i < n {
@@ -112,11 +134,10 @@ priv fn lower_str(w: str) -> str {
         }
         i += d.len
     }
-    out
 }
 
-priv fn upper_str(w: str) -> str {
-    let out: str = ""
+/// Appends `w` uppercased to `out`.
+priv fn push_upper(mut out: str, w: str) {
     let n: u64 = w.len()
     let i: u64 = 0u64
     while i < n {
@@ -124,38 +145,45 @@ priv fn upper_str(w: str) -> str {
         out.push(std.text.from_scalar(std.text.upper_char(d.c).to_u64().to_u32()))
         i += d.len
     }
-    out
 }
 
-priv fn capitalize_word(w: str) -> str {
+/// Appends `w` with its first scalar uppercased and the rest lowercased to `out`.
+priv fn push_capital(mut out: str, w: str) {
     let n: u64 = w.len()
     if n == 0u64 {
-        return ""
+        return
     }
     let d: std.text.Decoded = std.text.decode_char(w, 0u64)
-    let out: str = ""
     out.push(std.text.from_scalar(std.text.upper_char(d.c).to_u64().to_u32()))
     if d.len < n {
-        out.push(lower_str(w[d.len..n]))
+        push_lower(mut out, w[d.len..n])
     }
-    out
 }
 
-priv fn join_words(words: Vec<str>, sep: str, mode: WordCase) -> str {
-    let out: str = ""
+priv fn join_spans(s: str, spans: Vec<WordSpan>, sep: str, mode: WordCase) -> str {
+    let cap: u64 = s.len() + sep.len() * spans.len()
+    let out: str = if cap > 23u64 { std.text.with_capacity(cap) } else { "" }
     let idx: u64 = 0u64
-    for w in words {
+    for span in spans {
         if idx > 0u64 {
             out.push(sep)
         }
-        let piece: str = match mode {
-            .Lower => lower_str(w),
-            .Upper => upper_str(w),
-            .Capital => capitalize_word(w),
-            .Camel => if idx == 0u64 { lower_str(w) } else { capitalize_word(w) },
-            .Sentence => if idx == 0u64 { capitalize_word(w) } else { lower_str(w) },
+        let w: str = s[span.start..span.end]
+        match mode {
+            .Lower => push_lower(mut out, w),
+            .Upper => push_upper(mut out, w),
+            .Capital => push_capital(mut out, w),
+            .Camel => if idx == 0u64 {
+                push_lower(mut out, w)
+            } else {
+                push_capital(mut out, w)
+            },
+            .Sentence => if idx == 0u64 {
+                push_capital(mut out, w)
+            } else {
+                push_lower(mut out, w)
+            },
         }
-        out.push(piece)
         idx += 1u64
     }
     out
@@ -163,18 +191,18 @@ priv fn join_words(words: Vec<str>, sep: str, mode: WordCase) -> str {
 
 /// Converts `s` to `c`.
 pub fn to_case(s: str, c: Case) -> str {
-    let words: Vec<str> = split_words(s)
+    let spans: Vec<WordSpan> = split_spans(s)
     match c {
-        .Snake => join_words(words, "_", .Lower),
-        .ScreamingSnake => join_words(words, "_", .Upper),
-        .Kebab => join_words(words, "-", .Lower),
-        .Pascal => join_words(words, "", .Capital),
-        .Camel => join_words(words, "", .Camel),
-        .Title => join_words(words, " ", .Capital),
-        .Train => join_words(words, "-", .Capital),
-        .Sentence => join_words(words, " ", .Sentence),
-        .Upper => join_words(words, " ", .Upper),
-        .Lower => join_words(words, " ", .Lower),
+        .Snake => join_spans(s, spans, "_", .Lower),
+        .ScreamingSnake => join_spans(s, spans, "_", .Upper),
+        .Kebab => join_spans(s, spans, "-", .Lower),
+        .Pascal => join_spans(s, spans, "", .Capital),
+        .Camel => join_spans(s, spans, "", .Camel),
+        .Title => join_spans(s, spans, " ", .Capital),
+        .Train => join_spans(s, spans, "-", .Capital),
+        .Sentence => join_spans(s, spans, " ", .Sentence),
+        .Upper => join_spans(s, spans, " ", .Upper),
+        .Lower => join_spans(s, spans, " ", .Lower),
     }
 }
 
