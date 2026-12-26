@@ -1,0 +1,192 @@
+/// RFC 3454 stringprep helpers.
+///
+/// Ported from stringprep 0.1.5 (`src/lib.rs`, `src/tables.rs`, `src/rfc3454.rs`),
+/// licence: MIT/Apache-2.0. The B.1, C.* and D.* character sets are the constants from
+/// `src/tables.rs`; the A.1 unassigned table is in `tables_stringprep.blood`.
+///
+/// Limitation: NFKC normalization is NOT implemented (it lives in the excluded
+/// high-complexity unicode-normalization crate). `map` applies only the B.1
+/// "commonly mapped to nothing" mapping; it does not replace non-ASCII space
+/// characters with U+0020 and performs no case folding or normalization.
+/// `check_bidi` implements RFC 3454 section 6 using `bidi.bidi_class`.
+/// `is_prohibited` checks the C.1.2-C.9 prohibited tables; C.5 (surrogate codes) is
+/// checked explicitly because `u32` (unlike Rust `char`) can hold surrogate values.
+namespace unicode
+
+/// Map `s` per RFC 3454 B.1: remove every "commonly mapped to nothing" character.
+pub fn map(s: str) -> str {
+    let out: str = ""
+    for c: u32 in s.chars() {
+        if !is_mapped_to_nothing(c) {
+            std.text.push_scalar(mut out, c)
+        }
+    }
+    out
+}
+
+/// Whether `c` is in any RFC 3454 prohibited output table (C.1.2, C.2.1, C.2.2,
+/// C.3, C.4, C.5, C.6, C.7, C.8, C.9).
+pub fn is_prohibited(c: u32) -> bool {
+    is_non_ascii_space(c)
+        || is_ascii_control(c)
+        || is_non_ascii_control(c)
+        || is_private_use(c)
+        || is_non_character(c)
+        || is_surrogate(c)
+        || is_plain_text_bad(c)
+        || is_canonical_bad(c)
+        || is_display_bad(c)
+        || is_tagging(c)
+}
+
+/// Whether `s` contains no prohibited character (`true` when the string passes).
+pub fn check_prohibited(s: str) -> bool {
+    for c: u32 in s.chars() {
+        if is_prohibited(c) {
+            return false
+        }
+    }
+    true
+}
+
+/// Whether `s` passes the RFC 3454 section 6 bidirectional check (`true` when it passes):
+/// if it contains any RandALCat character it must contain no L character and must start
+/// and end with a RandALCat character.
+pub fn check_bidi(s: str) -> bool {
+    if s.is_empty() {
+        return true
+    }
+    let has_randal: bool = false
+    let has_l: bool = false
+    let first: u32 = 0u32
+    let last: u32 = 0u32
+    let started: bool = false
+    for c: u32 in s.chars() {
+        if !started {
+            first = c
+            started = true
+        }
+        last = c
+        let bc: BidiClass = bidi_class(c)
+        if bc == .R || bc == .AL {
+            has_randal = true
+        }
+        if bc == .L {
+            has_l = true
+        }
+    }
+    if has_randal {
+        if has_l {
+            return false
+        }
+        if !is_randal(first) || !is_randal(last) {
+            return false
+        }
+    }
+    true
+}
+
+/// Whether `c` is an unassigned code point in Unicode 3.2 (RFC 3454 table A.1).
+pub fn is_unassigned(c: u32) -> bool {
+    match range_find(A1_RANGES, c) {
+        .Some(_i) => true,
+        .None => false,
+    }
+}
+
+priv fn is_randal(c: u32) -> bool {
+    let bc: BidiClass = bidi_class(c)
+    bc == .R || bc == .AL
+}
+
+/// RFC 3454 B.1: commonly mapped to nothing.
+priv fn is_mapped_to_nothing(c: u32) -> bool {
+    c == 0x00ADu32
+        || c == 0x034Fu32
+        || c == 0x1806u32
+        || (c >= 0x180Bu32 && c <= 0x180Du32)
+        || (c >= 0x200Bu32 && c <= 0x200Du32)
+        || c == 0x2060u32
+        || (c >= 0xFE00u32 && c <= 0xFE0Fu32)
+        || c == 0xFEFFu32
+}
+
+/// RFC 3454 C.1.2: non-ASCII space characters.
+priv fn is_non_ascii_space(c: u32) -> bool {
+    c == 0x00A0u32
+        || c == 0x1680u32
+        || (c >= 0x2000u32 && c <= 0x200Bu32)
+        || c == 0x202Fu32
+        || c == 0x205Fu32
+        || c == 0x3000u32
+}
+
+/// RFC 3454 C.2.1: ASCII control characters.
+priv fn is_ascii_control(c: u32) -> bool {
+    c <= 0x001Fu32 || c == 0x007Fu32
+}
+
+/// RFC 3454 C.2.2: non-ASCII control characters.
+priv fn is_non_ascii_control(c: u32) -> bool {
+    (c >= 0x0080u32 && c <= 0x009Fu32)
+        || c == 0x06DDu32
+        || c == 0x070Fu32
+        || c == 0x180Eu32
+        || c == 0x200Cu32
+        || c == 0x200Du32
+        || c == 0x2028u32
+        || c == 0x2029u32
+        || c == 0x2060u32
+        || c == 0x2061u32
+        || c == 0x2062u32
+        || c == 0x2063u32
+        || (c >= 0x206Au32 && c <= 0x206Fu32)
+        || c == 0xFEFFu32
+        || (c >= 0xFFF9u32 && c <= 0xFFFCu32)
+        || (c >= 0x1D173u32 && c <= 0x1D17Au32)
+}
+
+/// RFC 3454 C.3: private use.
+priv fn is_private_use(c: u32) -> bool {
+    (c >= 0xE000u32 && c <= 0xF8FFu32)
+        || (c >= 0xF0000u32 && c <= 0xFFFFDu32)
+        || (c >= 0x100000u32 && c <= 0x10FFFDu32)
+}
+
+/// RFC 3454 C.4: non-character code points.
+priv fn is_non_character(c: u32) -> bool {
+    if c > 0x10FFFFu32 {
+        return false
+    }
+    (c >= 0xFDD0u32 && c <= 0xFDEFu32) || (c & 0xFFFFu32) == 0xFFFEu32 || (c & 0xFFFFu32) == 0xFFFFu32
+}
+
+/// RFC 3454 C.5: surrogate codes.
+priv fn is_surrogate(c: u32) -> bool {
+    c >= 0xD800u32 && c <= 0xDFFFu32
+}
+
+/// RFC 3454 C.6: inappropriate for plain text.
+priv fn is_plain_text_bad(c: u32) -> bool {
+    c >= 0xFFF9u32 && c <= 0xFFFDu32
+}
+
+/// RFC 3454 C.7: inappropriate for canonical representation.
+priv fn is_canonical_bad(c: u32) -> bool {
+    c >= 0x2FF0u32 && c <= 0x2FFBu32
+}
+
+/// RFC 3454 C.8: change display properties or are deprecated.
+priv fn is_display_bad(c: u32) -> bool {
+    c == 0x0340u32
+        || c == 0x0341u32
+        || c == 0x200Eu32
+        || c == 0x200Fu32
+        || (c >= 0x202Au32 && c <= 0x202Eu32)
+        || (c >= 0x206Au32 && c <= 0x206Fu32)
+}
+
+/// RFC 3454 C.9: tagging characters.
+priv fn is_tagging(c: u32) -> bool {
+    c == 0xE0001u32 || (c >= 0xE0020u32 && c <= 0xE007Fu32)
+}

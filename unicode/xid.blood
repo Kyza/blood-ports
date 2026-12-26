@@ -1,0 +1,51 @@
+/// XID_Start / XID_Continue (UAX #31).
+///
+/// Ported from:
+/// - unicode-ident 1.0.27 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0,
+///   licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) David Tolnay.
+/// - unicode-xid 0.2.6 (`src/lib.rs`, `src/tables.rs`), UCD 16.0.0,
+///   licence: MIT OR Apache-2.0, Copyright 2012-2024 The Rust Project Developers.
+///
+/// The lookup uses unicode-ident's 2-level trie over 512-bit leaf chunks; unicode-xid is
+/// the older equivalent range-table implementation of the same properties. Code points above
+/// U+10FFFF return `false`.
+namespace unicode
+
+/// Whether the Unicode scalar value `c` has the XID_Start property.
+pub fn is_xid_start(c: u32) -> bool {
+    if c > 1114111u32 {
+        return false
+    }
+    if c < 128u32 {
+        return (c >= 65u32 && c <= 90u32) || (c >= 97u32 && c <= 122u32)
+    }
+    xid_bit(XID_TRIE_START, XID_LEAF_START, XID_ZERO_START, c)
+}
+
+/// Whether the Unicode scalar value `c` has the XID_Continue property.
+pub fn is_xid_continue(c: u32) -> bool {
+    if c > 1114111u32 {
+        return false
+    }
+    if c < 128u32 {
+        return (c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 90u32)
+            || (c >= 97u32 && c <= 122u32) || c == 95u32
+    }
+    xid_bit(XID_TRIE_CONTINUE, XID_LEAF_CONTINUE, XID_ZERO_CONTINUE, c)
+}
+
+/// One bit of a leaf chunk in the shared XID bitmap.
+priv fn xid_bit(trie: [u8], leaf_base: u64, zero_index: u64, c: u32) -> bool {
+    let cp: u64 = c.to_u64()
+    let idx: u64 = cp / 512
+    let chunk: u64 = if idx < trie.len() {
+        trie[idx].to_u64()
+    } else {
+        trie[zero_index].to_u64()
+    }
+    let offset: u64 = leaf_base + chunk * 32 + (cp / 8) % 64
+    if offset >= XID_LEAF.len() {
+        return false
+    }
+    ((XID_LEAF[offset].to_u64() >> (cp % 8)) & 1) != 0
+}

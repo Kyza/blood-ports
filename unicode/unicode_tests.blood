@@ -1,0 +1,391 @@
+/// Tests for the `unicode` package.
+///
+/// Upstream vectors come from:
+/// - unicode-xid 0.2.6 `src/tests.rs` (XID_Start / XID_Continue cases)
+/// - unicode-properties 0.1.5 `tests/general_category.rs` and `tests/emoji.rs`
+/// - unicode_categories 0.1.1 `src/lib.rs` tests
+/// - unicode-bidi 0.3.18 `src/char_data/mod.rs` and `src/lib.rs` tests
+/// - unicode-linebreak 0.1.5 `src/lib.rs` tests and docs
+/// - unicode-segmentation 1.14.0 `tests/test.rs` extra word vectors and docs
+/// - stringprep 0.1.5 `tests/saslprep_tests.rs`
+namespace unicode.tests
+
+// ---------------------------------------------------------------------------
+// xid (unicode-ident 1.0.27, unicode-xid 0.2.6)
+// ---------------------------------------------------------------------------
+
+test "XID basics" {
+    assert unicode.is_xid_start(65u32) // 'A'
+    assert unicode.is_xid_continue(65u32)
+    assert !unicode.is_xid_start(95u32) // '_'
+    assert unicode.is_xid_continue(95u32)
+    assert !unicode.is_xid_start(48u32) // '0'
+    assert unicode.is_xid_continue(48u32)
+    assert unicode.is_xid_start(233u32) // 'é'
+    assert unicode.is_xid_continue(233u32)
+    assert !unicode.is_xid_start(0x1F600u32) // '😀'
+    assert !unicode.is_xid_continue(0x1F600u32)
+    assert !unicode.is_xid_start(0x110000u32)
+    assert !unicode.is_xid_continue(0x110000u32)
+}
+
+test "XID_Start matches unicode-xid upstream vectors" {
+    // unicode-xid test_is_xid_start
+    assert unicode.is_xid_start(0x41u32) // 'A'
+    assert unicode.is_xid_start(0x5Au32) // 'Z'
+    assert unicode.is_xid_start(0x61u32) // 'a'
+    assert unicode.is_xid_start(0x7Au32) // 'z'
+    assert unicode.is_xid_start(0x1000Du32)
+    assert unicode.is_xid_start(0x10026u32)
+    // unicode-xid test_is_not_xid_start
+    assert !unicode.is_xid_start(0x00u32)
+    assert !unicode.is_xid_start(0x01u32)
+    assert !unicode.is_xid_start(0x30u32) // '0'
+    assert !unicode.is_xid_start(0x39u32) // '9'
+    assert !unicode.is_xid_start(0x20u32) // ' '
+    assert !unicode.is_xid_start(0x5Bu32) // '['
+    assert !unicode.is_xid_start(0x3Cu32) // '<'
+    assert !unicode.is_xid_start(0x7Bu32) // '{'
+    assert !unicode.is_xid_start(0x28u32) // '('
+    assert !unicode.is_xid_start(0x02C2u32)
+    assert !unicode.is_xid_start(0xFFFFu32)
+}
+
+test "XID_Continue matches unicode-xid upstream vectors" {
+    // unicode-xid test_is_xid_continue
+    assert unicode.is_xid_continue(0x30u32) // '0'
+    assert unicode.is_xid_continue(0x39u32) // '9'
+    assert unicode.is_xid_continue(0x41u32) // 'A'
+    assert unicode.is_xid_continue(0x5Au32) // 'Z'
+    assert unicode.is_xid_continue(0x61u32) // 'a'
+    assert unicode.is_xid_continue(0x7Au32) // 'z'
+    assert unicode.is_xid_continue(0x5Fu32) // '_'
+    assert unicode.is_xid_continue(0x1000Du32)
+    assert unicode.is_xid_continue(0x10026u32)
+    // unicode-xid test_is_not_xid_continue
+    assert !unicode.is_xid_continue(0x00u32)
+    assert !unicode.is_xid_continue(0x01u32)
+    assert !unicode.is_xid_continue(0x20u32) // ' '
+    assert !unicode.is_xid_continue(0x5Bu32) // '['
+    assert !unicode.is_xid_continue(0x3Cu32) // '<'
+    assert !unicode.is_xid_continue(0x7Bu32) // '{'
+    assert !unicode.is_xid_continue(0x28u32) // '('
+    assert !unicode.is_xid_continue(0x02C2u32)
+    assert !unicode.is_xid_continue(0xFFFFu32)
+}
+
+test "XID distinguishes start from continue for marks and symbols" {
+    assert !unicode.is_xid_start(0x0301u32) // combining acute accent
+    assert unicode.is_xid_continue(0x0301u32)
+    assert unicode.is_xid_start(0x00B5u32) // micro sign
+    assert unicode.is_xid_continue(0x00B5u32)
+    assert unicode.is_xid_start(0x4E2Du32) // 中
+    assert !unicode.is_xid_start(0x25B3u32) // white up-pointing triangle
+}
+
+// ---------------------------------------------------------------------------
+// categories (unicode-properties 0.1.5, unicode_categories 0.1.1)
+// ---------------------------------------------------------------------------
+
+test "General_Category groups" {
+    assert unicode.category(0x41u32) == .Letter // 'A'
+    assert unicode.category(0x31u32) == .Number // '1'
+    assert unicode.category(0x20u32) == .Separator // ' '
+    assert unicode.category(0x20ACu32) == .Symbol // '€'
+    assert unicode.category(0x1F600u32) == .Symbol // '😀'
+    assert unicode.category(0x0301u32) == .Mark // combining acute accent
+    assert unicode.category(0x21u32) == .Punctuation // '!'
+    assert unicode.category(0x0Au32) == .Other // '\n'
+    assert unicode.category(0x0378u32) == .Other // unassigned code point
+    assert unicode.category(0x4E00u32) == .Letter // '一'
+    assert unicode.category(0x110000u32) == .Other // out of range
+}
+
+test "Category convenience predicates" {
+    assert unicode.is_letter(0x41u32) && !unicode.is_letter(0x31u32)
+    assert unicode.is_mark(0x0301u32) && !unicode.is_mark(0x41u32)
+    assert unicode.is_number(0x31u32) && !unicode.is_number(0x41u32)
+    assert unicode.is_punctuation(0x21u32) && !unicode.is_punctuation(0x41u32)
+    assert unicode.is_symbol(0x20ACu32) && !unicode.is_symbol(0x41u32)
+    assert unicode.is_separator(0x20u32) && !unicode.is_separator(0x41u32)
+    assert unicode.is_other(0x0Au32) && !unicode.is_other(0x41u32)
+}
+
+test "Emoji property" {
+    // unicode-properties tests/emoji.rs
+    assert unicode.is_emoji(0x1F980u32) // '🦀'
+    // unicode-properties general_category_test
+    assert unicode.category(0x1F980u32) == .Symbol
+    assert unicode.category(0x4E00u32) == .Letter // '一'
+    assert unicode.is_emoji(0x1F600u32) // '😀'
+    assert !unicode.is_emoji(0x41u32) // 'A'
+    assert !unicode.is_emoji(0x20u32) // ' '
+    assert !unicode.is_emoji(0x200Du32) // ZWJ: Emoji_Component but Emoji=NO
+    assert !unicode.is_emoji(0x110000u32)
+}
+
+test "unicode_categories upstream vectors" {
+    // unicode_categories src/lib.rs tests
+    assert unicode.is_letter(0x71u32) // 'q'
+    assert unicode.is_letter(0x4Eu32) // 'N'
+    assert unicode.is_letter(0x2E2u32) // 'ˢ'
+    assert unicode.is_letter(0x754Cu32) // '界'
+    assert unicode.is_other(0xF8FFu32) // private use
+    assert unicode.is_other(0x0601u32) // U+0601, Cf
+    assert unicode.category(0x20u32) == .Separator
+    assert unicode.category(0x41u32) == .Letter
+}
+
+// ---------------------------------------------------------------------------
+// bidi (unicode-bidi 0.3.18)
+// ---------------------------------------------------------------------------
+
+test "Bidi class lookups" {
+    // unicode-bidi src/char_data/mod.rs tests
+    assert unicode.bidi_class(0x0000u32) == .BN
+    assert unicode.bidi_class(0x0040u32) == .ON
+    assert unicode.bidi_class(0x0041u32) == .L
+    assert unicode.bidi_class(0x0062u32) == .L
+    assert unicode.bidi_class(0x007Fu32) == .BN
+    // Hebrew
+    assert unicode.bidi_class(0x0590u32) == .R
+    assert unicode.bidi_class(0x05D0u32) == .R
+    assert unicode.bidi_class(0x05D1u32) == .R
+    assert unicode.bidi_class(0x05FFu32) == .R
+    // Arabic
+    assert unicode.bidi_class(0x0600u32) == .AN
+    assert unicode.bidi_class(0x0627u32) == .AL
+    assert unicode.bidi_class(0x07BFu32) == .AL
+    // Default R + Arabic Extras
+    assert unicode.bidi_class(0x07C0u32) == .R
+    assert unicode.bidi_class(0x085Fu32) == .R
+    assert unicode.bidi_class(0x0860u32) == .AL
+    assert unicode.bidi_class(0x0870u32) == .AL
+    assert unicode.bidi_class(0x089Fu32) == .NSM
+    assert unicode.bidi_class(0x08A0u32) == .AL
+    assert unicode.bidi_class(0x08FFu32) == .NSM
+    // Default ET
+    assert unicode.bidi_class(0x20A0u32) == .ET
+    assert unicode.bidi_class(0x20CFu32) == .ET
+    // Arabic Presentation Forms
+    assert unicode.bidi_class(0xFB1Du32) == .R
+    assert unicode.bidi_class(0xFB4Fu32) == .R
+    assert unicode.bidi_class(0xFB50u32) == .AL
+    assert unicode.bidi_class(0xFDCFu32) == .ON
+    assert unicode.bidi_class(0xFDF0u32) == .AL
+    assert unicode.bidi_class(0xFDFFu32) == .ON
+    assert unicode.bidi_class(0xFE70u32) == .AL
+    assert unicode.bidi_class(0xFEFEu32) == .AL
+    assert unicode.bidi_class(0xFEFFu32) == .BN
+    // noncharacters
+    assert unicode.bidi_class(0xFDD0u32) == .L
+    assert unicode.bidi_class(0xFDEFu32) == .L
+    assert unicode.bidi_class(0xFFFEu32) == .L
+    assert unicode.bidi_class(0xFFFFu32) == .L
+    // SMP
+    assert unicode.bidi_class(0x10800u32) == .R
+    assert unicode.bidi_class(0x10FFFu32) == .R
+    assert unicode.bidi_class(0x1E800u32) == .R
+    assert unicode.bidi_class(0x1EDFFu32) == .R
+    assert unicode.bidi_class(0x1EE00u32) == .AL
+    assert unicode.bidi_class(0x1EEFFu32) == .AL
+    assert unicode.bidi_class(0x1EF00u32) == .R
+    assert unicode.bidi_class(0x1EFFFu32) == .R
+    // unassigned planes
+    assert unicode.bidi_class(0x30000u32) == .L
+    assert unicode.bidi_class(0x40000u32) == .L
+    assert unicode.bidi_class(0x90000u32) == .L
+    assert unicode.bidi_class(0xA0000u32) == .L
+    assert unicode.bidi_class(0x110000u32) == .L
+}
+
+test "reorder_line keeps pure LTR unchanged" {
+    assert unicode.reorder_line("abc") == "abc"
+    assert unicode.reorder_line("Hello, world!") == "Hello, world!"
+    assert unicode.reorder_line("") == ""
+    // unicode-bidi test_reorder_line: ASCII paragraphs
+    assert unicode.reorder_line("abc\ndef\nghi") == "abc\ndef\nghi"
+    assert unicode.reorder_line("ab1\nde2\ngh3") == "ab1\nde2\ngh3"
+    assert unicode.reorder_line("1.-2") == "1.-2"
+    assert unicode.reorder_line("1-.2") == "1-.2"
+}
+
+test "reorder_line reorders RTL runs" {
+    // unicode-bidi test_reorder_line vectors
+    // "abc אבג" -> "abc גבא"
+    assert unicode.reorder_line("abc \u{05D0}\u{05D1}\u{05D2}") == "abc \u{05D2}\u{05D1}\u{05D0}"
+    // "123 אבג" -> "גבא 123"
+    assert unicode.reorder_line("123 \u{05D0}\u{05D1}\u{05D2}") == "\u{05D2}\u{05D1}\u{05D0} 123"
+    // "אבג abc" -> "abc גבא"
+    assert unicode.reorder_line("\u{05D0}\u{05D1}\u{05D2} abc") == "abc \u{05D2}\u{05D1}\u{05D0}"
+    // pure Hebrew, base direction RTL
+    assert unicode.reorder_line("\u{05D0}\u{05D1}\u{05D2}") == "\u{05D2}\u{05D1}\u{05D0}"
+    // Arabic with base direction RTL
+    assert unicode.reorder_line("\u{0627}\u{0628}\u{062C}") == "\u{062C}\u{0628}\u{0627}"
+    // "abc\nابج" -> "abc\nجبا"
+    assert unicode.reorder_line("abc\n\u{0627}\u{0628}\u{062C}") == "abc\n\u{062C}\u{0628}\u{0627}"
+    // "A אבג?" -> "A גבא?"
+    assert unicode.reorder_line("A \u{05D0}\u{05D1}\u{05D2}?") == "A \u{05D2}\u{05D1}\u{05D0}?"
+    // "אבג? אבג" -> "גבא ?גבא"
+    assert unicode.reorder_line("\u{05D0}\u{05D1}\u{05D2}? \u{05D0}\u{05D1}\u{05D2}") == "\u{05D2}\u{05D1}\u{05D0} ?\u{05D2}\u{05D1}\u{05D0}"
+    // "א(ב)ג." -> ".ג)ב(א"
+    assert unicode.reorder_line("\u{05D0}(\u{05D1})\u{05D2}.") == ".\u{05D2})\u{05D1}(\u{05D0}"
+}
+
+test "reorder_line handles embedding and isolate controls" {
+    // LRE in LTR text is unchanged
+    assert unicode.reorder_line("abc\u{202A}def") == "abc\u{202A}def"
+    assert unicode.reorder_line("abc\u{202A}def\u{202C}ghi") == "abc\u{202A}def\u{202C}ghi"
+    // LRI/PDI in LTR text is unchanged
+    assert unicode.reorder_line("abc\u{2066}def\u{2069}ghi") == "abc\u{2066}def\u{2069}ghi"
+    // RLE ... PDF
+    assert unicode.reorder_line("\u{202B}abc \u{05D0}\u{05D1}\u{05D2}\u{202C}") == "\u{202B}\u{05D2}\u{05D1}\u{05D0} abc\u{202C}"
+    // RLI ... PDI
+    assert unicode.reorder_line("abc\u{2067}.-\u{2069}ghi") == "abc\u{2067}-.\u{2069}ghi"
+    // FSI + RLO + PDF
+    assert unicode.reorder_line("Hello, \u{2068}\u{202E}world\u{202C}\u{2069}!") == "Hello, \u{2068}\u{202E}\u{202C}dlrow\u{2069}!"
+}
+
+// ---------------------------------------------------------------------------
+// linebreak (unicode-linebreak 0.1.5)
+// ---------------------------------------------------------------------------
+
+test "Line break classes" {
+    // unicode-linebreak src/lib.rs tests
+    assert unicode.linebreak_class(0x0Au32) == .LineFeed
+    assert unicode.linebreak_class(0xDB80u32) == .Surrogate
+    assert unicode.linebreak_class(0xE01EFu32) == .CombiningMark
+    assert unicode.linebreak_class(0x10FFFFu32) == .Unknown
+    // docs example
+    assert unicode.linebreak_class(0x2CF3u32) == .Alphabetic
+}
+
+test "Line break opportunities" {
+    // unicode-linebreak docs and src/lib.rs docs
+    assert unicode.break_opportunities("Hello world!") == [6u64, 12u64]
+    assert unicode.break_opportunities("a b \nc") == [2u64, 5u64, 6u64]
+    // no break inside a word; end-of-text is mandatory
+    assert unicode.break_opportunities("hello") == [5u64]
+    // "a b\nc": break after space, after newline, and at end
+    assert unicode.break_opportunities("a b\nc") == [2u64, 4u64, 5u64]
+    // empty text has no break opportunity (sot x eot is prohibited)
+    assert unicode.break_opportunities("").len() == 0u64
+}
+
+// ---------------------------------------------------------------------------
+// segmentation (unicode-segmentation 1.14.0)
+// ---------------------------------------------------------------------------
+
+test "Word boundaries" {
+    // "The quick (brown) fox."
+    assert unicode.word_boundaries("The quick (brown) fox.")
+        == [0u64, 3u64, 4u64, 9u64, 10u64, 11u64, 16u64, 17u64, 18u64, 21u64, 22u64]
+    // unicode-segmentation tests/test.rs extra vector: "hello world"
+    assert unicode.word_boundaries("hello world") == [0u64, 5u64, 6u64, 11u64]
+    // no break inside words and numbers
+    assert unicode.word_boundaries("abc") == [0u64, 3u64]
+    assert unicode.word_boundaries("21.3") == [0u64, 4u64]
+    assert unicode.word_boundaries("can't") == [0u64, 5u64]
+    // punctuation is its own segment
+    assert unicode.word_boundaries("a.b") == [0u64, 3u64]
+    assert unicode.word_boundaries("hi!") == [0u64, 2u64, 3u64]
+    // empty string
+    assert unicode.word_boundaries("") == [0u64]
+}
+
+test "Word boundaries for emoji sequences" {
+    // unicode-segmentation tests/test.rs extra vectors
+    // regional indicators pair into flags
+    assert unicode.word_boundaries("\u{1F1E6}\u{1F1EB}\u{1F1E6}\u{1F1FD}") == [0u64, 8u64, 16u64]
+    // ZWJ sequence stays one word
+    assert unicode.word_boundaries("\u{1F468}\u{200D}\u{1F468}\u{200D}\u{1F466}") == [0u64, 18u64]
+    // emoji + skin tone modifier
+    assert unicode.word_boundaries("\u{1F60C}\u{1F44E}\u{1F3FC}") == [0u64, 4u64, 12u64]
+    // WB3c ZWJ + Extended_Pictographic
+    assert unicode.word_boundaries("!:\u{200D}\u{24C2}") == [0u64, 1u64, 8u64]
+}
+
+test "Sentence boundaries" {
+    // one sentence
+    assert unicode.sentence_boundaries("The quick (brown) fox.") == [0u64, 22u64]
+    // two sentences
+    assert unicode.sentence_boundaries("Hello world. How are you?") == [0u64, 13u64, 25u64]
+    // unicode-segmentation docs vector: "Mr. Fox jumped. [...] The dog was too lazy."
+    assert unicode.sentence_boundaries("Mr. Fox jumped. [...] The dog was too lazy.")
+        == [0u64, 4u64, 16u64, 22u64, 43u64]
+    // empty string, punctuation only
+    assert unicode.sentence_boundaries("") == [0u64]
+    assert unicode.sentence_boundaries("ab") == [0u64, 2u64]
+}
+
+// ---------------------------------------------------------------------------
+// stringprep (stringprep 0.1.5)
+// ---------------------------------------------------------------------------
+
+test "stringprep B.1 mapping removes soft hyphen and other ignorables" {
+    // stringprep saslprep_tests.rs: should_remove_mapped_to_nothing
+    assert unicode.map("I\u{00AD}X") == "IX"
+    assert unicode.map("foo\u{200B}\u{2060}bar") == "foobar"
+    assert unicode.map("\u{FE00}\u{FE0F}\u{FEFF}") == ""
+    assert unicode.map("abc") == "abc"
+}
+
+test "stringprep prohibited output checks" {
+    // C.5 surrogate range (checked explicitly because Blood uses u32 code points)
+    assert unicode.is_prohibited(0xD800u32)
+    assert unicode.is_prohibited(0xDFFFu32)
+    // C.1.2 non-ASCII space
+    assert unicode.is_prohibited(0x00A0u32)
+    assert unicode.is_prohibited(0x3000u32)
+    // C.2.1 ASCII control
+    assert unicode.is_prohibited(0x007Fu32)
+    // C.2.2 non-ASCII control
+    assert unicode.is_prohibited(0x06DDu32)
+    // C.3 private use
+    assert unicode.is_prohibited(0xE000u32)
+    // C.4 non-character code point
+    assert unicode.is_prohibited(0x1FFFEu32)
+    // C.6 inappropriate for plain text
+    assert unicode.is_prohibited(0xFFF9u32)
+    // C.7 inappropriate for canonical representation
+    assert unicode.is_prohibited(0x2FF0u32)
+    // C.8 change display properties or deprecated
+    assert unicode.is_prohibited(0x200Eu32)
+    // C.9 tagging characters
+    assert unicode.is_prohibited(0xE0001u32)
+    // allowed characters
+    assert !unicode.is_prohibited(0x41u32) // 'A'
+    assert !unicode.is_prohibited(0x0627u32) // Arabic alef
+    assert !unicode.is_prohibited(0x1F600u32) // '😀'
+    // whole-string checks
+    assert unicode.check_prohibited("hello")
+    assert unicode.check_prohibited("\u{0627}\u{0628}")
+    assert !unicode.check_prohibited("a\u{007F}b")
+    assert !unicode.check_prohibited("a\u{00A0}b")
+    assert !unicode.check_prohibited("a\u{2FF0}b")
+}
+
+test "stringprep bidirectional check" {
+    assert unicode.check_bidi("")
+    assert unicode.check_bidi("hello")
+    assert unicode.check_bidi("123")
+    // RandALCat only, first and last are RandALCat
+    assert unicode.check_bidi("\u{0645}\u{0631}\u{062D}\u{0628}\u{0627}") // مرحبا
+    assert unicode.check_bidi("\u{05D0}1\u{05D1}") // א1ב
+    // contains RandALCat and L -> prohibited
+    assert !unicode.check_bidi("a\u{0645}\u{0631}") // aمر
+    assert !unicode.check_bidi("\u{0645}\u{0631}a") // مرa
+    assert !unicode.check_bidi("\u{0645}\u{0631}\u{0628} a") // مرب a
+    assert !unicode.check_bidi("a\u{0645}\u{0631}\u{0628}") // aمرب
+    // RandALCat not first / not last -> prohibited
+    assert !unicode.check_bidi(" \u{0645}\u{0631}") // " مر"
+    assert unicode.check_bidi("\u{0645}\u{0631}\u{0628}") // pure RTL is fine
+}
+
+test "stringprep A.1 unassigned code points" {
+    // stringprep saslprep_tests.rs: should_handle_unassigned_code_points
+    assert unicode.is_unassigned(0x0487u32)
+    assert unicode.is_unassigned(0x0221u32)
+    assert !unicode.is_unassigned(0x0041u32)
+    assert !unicode.is_unassigned(0x0627u32)
+}

@@ -1,0 +1,562 @@
+/// UAX #29 word and sentence boundaries.
+///
+/// Ported from unicode-segmentation 1.14.0 (`src/word.rs`, `src/sentence.rs`,
+/// `src/tables.rs`), UCD 18.0.0, licence: MIT OR Apache-2.0,
+/// Copyright 2012-2018 The Rust Project Developers.
+///
+/// Grapheme clusters are already provided by `std.text`; this file ports the word and
+/// sentence boundary state machines. `word_boundaries` and `sentence_boundaries` return
+/// boundary byte offsets in ascending order, including `0` and `s.len()` (an empty string
+/// returns `[0]`). The crate's per-block lookup tables are replaced by a binary search
+/// over the same range tables in `tables_segmentation.blood`.
+namespace unicode
+
+priv const WC_ALETTER: u8 = 0u8
+priv const WC_CR: u8 = 2u8
+priv const WC_DOUBLE_QUOTE: u8 = 3u8
+priv const WC_EXTEND: u8 = 4u8
+priv const WC_EXTENDNUMLET: u8 = 5u8
+priv const WC_FORMAT: u8 = 6u8
+priv const WC_HEBREW_LETTER: u8 = 7u8
+priv const WC_KATAKANA: u8 = 8u8
+priv const WC_LF: u8 = 9u8
+priv const WC_MIDLETTER: u8 = 10u8
+priv const WC_MIDNUM: u8 = 11u8
+priv const WC_MIDNUMLET: u8 = 12u8
+priv const WC_NEWLINE: u8 = 13u8
+priv const WC_NUMERIC: u8 = 14u8
+priv const WC_REGIONAL_INDICATOR: u8 = 15u8
+priv const WC_SINGLE_QUOTE: u8 = 16u8
+priv const WC_WSEGSPACE: u8 = 17u8
+priv const WC_ZWJ: u8 = 18u8
+
+priv const SC_ATERM: u8 = 0u8
+priv const SC_CLOSE: u8 = 3u8
+priv const SC_CR: u8 = 2u8
+priv const SC_EXTEND: u8 = 4u8
+priv const SC_FORMAT: u8 = 5u8
+priv const SC_LF: u8 = 6u8
+priv const SC_LOWER: u8 = 7u8
+priv const SC_NUMERIC: u8 = 8u8
+priv const SC_OLETTER: u8 = 9u8
+priv const SC_SCONTINUE: u8 = 10u8
+priv const SC_STERM: u8 = 11u8
+priv const SC_SEP: u8 = 12u8
+priv const SC_SP: u8 = 13u8
+priv const SC_UPPER: u8 = 14u8
+
+priv const FMT_ACCEPT_ANY: u8 = 0u8
+priv const FMT_ACCEPT_ANY_LETTER: u8 = 1u8
+priv const FMT_ACCEPT_NONE: u8 = 2u8
+priv const FMT_REQUIRE_LETTER: u8 = 3u8
+priv const FMT_REQUIRE_HLETTER: u8 = 4u8
+priv const FMT_ACCEPT_QLETTER: u8 = 5u8
+priv const FMT_REQUIRE_NUMERIC: u8 = 6u8
+
+priv const SP_SOT: u8 = 0u8
+priv const SP_EOT: u8 = 1u8
+priv const SP_OTHER: u8 = 2u8
+priv const SP_CR: u8 = 3u8
+priv const SP_LF: u8 = 4u8
+priv const SP_SEP: u8 = 5u8
+priv const SP_ATERM: u8 = 6u8
+priv const SP_UPPERLOWER: u8 = 7u8
+priv const SP_CLOSEPLUS: u8 = 8u8
+priv const SP_SPPLUS: u8 = 9u8
+priv const SP_STERM: u8 = 10u8
+
+/// State of the UAX #29 word boundary machine.
+@derive(Copy, Eq)
+priv enum WordState {
+    Start,
+    Letter,
+    HLetter,
+    Numeric,
+    Katakana,
+    ExtendNumLet,
+    RegionalHalf,
+    RegionalFull,
+    FormatExtend(u8),
+    Zwj,
+    Emoji,
+    WSegSpace,
+}
+
+/// Boundary byte offsets for UAX #29 word segmentation of `s`, including `0` and `s.len()`.
+pub fn word_boundaries(s: str) -> Vec<u64> {
+    let cps: Vec<u32> = char_codepoints(s)
+    let starts: Vec<u64> = char_starts(s)
+    let n: u64 = cps.len()
+    let bounds: Vec<u64> = []
+    bounds.push(0u64)
+    if n == 0u64 {
+        return bounds
+    }
+    let pos: u64 = 0u64
+    let pending: u8 = 255u8
+    while pos < n {
+        let take_curr: bool = true
+        let take_cat: bool = true
+        let idx: u64 = pos
+        let saveidx: u64 = pos
+        let state: WordState = .Start
+        let cat: u8 = 255u8
+        let savecat: u8 = 255u8
+        let skipped: bool = false
+
+        for j in pos..n {
+            let cp: u32 = cps[j]
+            let prev_zwj: bool = cat == WC_ZWJ
+            if pending != 255u8 {
+                cat = pending
+                pending = 255u8
+            } else {
+                cat = word_cat_of(cp)
+            }
+            take_cat = true
+            idx = j
+
+            // WB4: skip Format/Extend/ZWJ once the segment has started.
+            match state {
+                .Start => {}
+                _ => {
+                    if cat == WC_EXTEND || cat == WC_FORMAT || cat == WC_ZWJ {
+                        skipped = true
+                        continue
+                    }
+                }
+            }
+
+            // WB3c: ZWJ x Extended_Pictographic (evaluated before WB4 collapses ZWJ).
+            if prev_zwj && is_pictographic(cp) {
+                match state {
+                    .FormatExtend(t) => {
+                        if t == FMT_REQUIRE_LETTER && cat == WC_ALETTER {
+                            state = .Letter
+                        } else if t == FMT_REQUIRE_LETTER || t == FMT_REQUIRE_HLETTER || t == FMT_REQUIRE_NUMERIC {
+                            break
+                        } else if cat == WC_ALETTER {
+                            state = .Letter
+                        } else {
+                            state = .Emoji
+                        }
+                    }
+                    _ => {
+                        if cat == WC_ALETTER {
+                            state = .Letter
+                        } else {
+                            state = .Emoji
+                        }
+                    }
+                }
+                continue
+            }
+
+            match state {
+                .Start => {
+                    if cat == WC_CR {
+                        // WB3: CR x LF, then WB3a break.
+                        if j + 1u64 < n && word_cat_of(cps[j + 1u64]) == WC_LF {
+                            idx = j + 1u64
+                        }
+                        break
+                    } else if cat == WC_ALETTER {
+                        state = .Letter
+                    } else if cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if cat == WC_KATAKANA {
+                        state = .Katakana
+                    } else if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else if cat == WC_REGIONAL_INDICATOR {
+                        state = .RegionalHalf
+                    } else if cat == WC_LF || cat == WC_NEWLINE {
+                        break
+                    } else if cat == WC_ZWJ {
+                        state = .Zwj
+                    } else if cat == WC_WSEGSPACE {
+                        state = .WSegSpace
+                    } else {
+                        if j + 1u64 < n && is_format_extend(word_cat_of(cps[j + 1u64])) {
+                            state = .FormatExtend(FMT_ACCEPT_NONE)
+                            pending = word_cat_of(cps[j + 1u64])
+                            continue
+                        }
+                        break
+                    }
+                }
+                .WSegSpace => {
+                    if cat == WC_WSEGSPACE && !skipped {
+                        state = .WSegSpace
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .Zwj => {
+                    take_curr = false
+                    break
+                }
+                .Letter => {
+                    if cat == WC_ALETTER {
+                        state = .Letter
+                    } else if cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else if cat == WC_MIDLETTER || cat == WC_MIDNUMLET || cat == WC_SINGLE_QUOTE {
+                        savecat = cat
+                        saveidx = j
+                        state = .FormatExtend(FMT_REQUIRE_LETTER)
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .HLetter => {
+                    if cat == WC_ALETTER {
+                        state = .Letter
+                    } else if cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else if cat == WC_DOUBLE_QUOTE {
+                        savecat = cat
+                        saveidx = j
+                        state = .FormatExtend(FMT_REQUIRE_HLETTER)
+                    } else if cat == WC_SINGLE_QUOTE {
+                        state = .FormatExtend(FMT_ACCEPT_QLETTER)
+                    } else if cat == WC_MIDLETTER || cat == WC_MIDNUMLET {
+                        savecat = cat
+                        saveidx = j
+                        state = .FormatExtend(FMT_REQUIRE_LETTER)
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .Numeric => {
+                    if cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if cat == WC_ALETTER {
+                        state = .Letter
+                    } else if cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else if cat == WC_MIDNUM || cat == WC_MIDNUMLET || cat == WC_SINGLE_QUOTE {
+                        savecat = cat
+                        saveidx = j
+                        state = .FormatExtend(FMT_REQUIRE_NUMERIC)
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .Katakana => {
+                    if cat == WC_KATAKANA {
+                        state = .Katakana
+                    } else if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .ExtendNumLet => {
+                    if cat == WC_EXTENDNUMLET {
+                        state = .ExtendNumLet
+                    } else if cat == WC_ALETTER {
+                        state = .Letter
+                    } else if cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if cat == WC_KATAKANA {
+                        state = .Katakana
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .RegionalHalf => {
+                    if cat == WC_REGIONAL_INDICATOR {
+                        state = .RegionalFull
+                    } else {
+                        take_curr = false
+                        break
+                    }
+                }
+                .RegionalFull => {
+                    take_curr = false
+                    break
+                }
+                .Emoji => {
+                    take_curr = false
+                    break
+                }
+                .FormatExtend(t) => {
+                    if t == FMT_REQUIRE_NUMERIC && cat == WC_NUMERIC {
+                        state = .Numeric
+                    } else if (t == FMT_REQUIRE_LETTER || t == FMT_ACCEPT_QLETTER) && cat == WC_ALETTER {
+                        state = .Letter
+                    } else if (t == FMT_REQUIRE_LETTER || t == FMT_ACCEPT_QLETTER) && cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if t == FMT_REQUIRE_HLETTER && cat == WC_HEBREW_LETTER {
+                        state = .HLetter
+                    } else if t == FMT_ACCEPT_NONE || t == FMT_ACCEPT_QLETTER {
+                        take_curr = false
+                        take_cat = false
+                        break
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+
+        // Rewind when a required letter/number after MidLetter/MidNum was not found.
+        match state {
+            .FormatExtend(t) => {
+                if t == FMT_REQUIRE_LETTER || t == FMT_REQUIRE_HLETTER || t == FMT_REQUIRE_NUMERIC {
+                    idx = saveidx
+                    cat = savecat
+                    take_curr = false
+                }
+            }
+            _ => {}
+        }
+
+        if take_curr {
+            pos = idx + 1u64
+            pending = 255u8
+        } else {
+            pos = idx
+            pending = if take_cat { cat } else { 255u8 }
+        }
+        if pos >= n {
+            boundaries_push(mut bounds, s.len())
+        } else {
+            boundaries_push(mut bounds, starts[pos])
+        }
+    }
+    bounds
+}
+
+/// Boundary byte offsets for UAX #29 sentence segmentation of `s`, including `0` and `s.len()`.
+pub fn sentence_boundaries(s: str) -> Vec<u64> {
+    let cps: Vec<u32> = char_codepoints(s)
+    let starts: Vec<u64> = char_starts(s)
+    let n: u64 = cps.len()
+    let bounds: Vec<u64> = []
+    bounds.push(0u64)
+    if n == 0u64 {
+        return bounds
+    }
+    let cats: Vec<u8> = []
+    for c in cps {
+        cats.push(sentence_cat_of(c))
+    }
+
+    let p0: u8 = SP_SOT
+    let p1: u8 = SP_SOT
+    let p2: u8 = SP_SOT
+    let p3: u8 = SP_SOT
+
+    for i in 0..n {
+        let before0: u8 = p0
+        let before1: u8 = p1
+        let before2: u8 = p2
+        let before3: u8 = p3
+        let cat: u8 = cats[i]
+
+        // SentenceBreaksState::next: collapse Close+ and Sp+ runs.
+        if !((p3 == SP_CLOSEPLUS && cat == SC_CLOSE) || (p3 == SP_SPPLUS && cat == SC_SP)) {
+            p0 = p1
+            p1 = p2
+            p2 = p3
+            p3 = sentence_state_part(cat)
+        }
+
+        // SB1
+        if before3 == SP_SOT {
+            boundaries_push(mut bounds, starts[i])
+            continue
+        }
+        // SB3
+        if cat == SC_LF && before3 == SP_CR {
+            continue
+        }
+        // SB4
+        if before3 == SP_SEP || before3 == SP_CR || before3 == SP_LF {
+            boundaries_push(mut bounds, starts[i])
+            continue
+        }
+        // SB5
+        if cat == SC_EXTEND || cat == SC_FORMAT {
+            p0 = before0
+            p1 = before1
+            p2 = before2
+            p3 = before3
+            continue
+        }
+        // SB6
+        if cat == SC_NUMERIC && before3 == SP_ATERM {
+            continue
+        }
+        // SB7
+        if cat == SC_UPPER && before2 == SP_UPPERLOWER && before3 == SP_ATERM {
+            continue
+        }
+        // SB8
+        if match_sb8(before0, before1, before2, before3, cats, i, n) {
+            continue
+        }
+        // SB8a
+        if (cat == SC_SCONTINUE || cat == SC_STERM || cat == SC_ATERM)
+            && match_sb8a(before0, before1, before2, before3) {
+            continue
+        }
+        // SB9
+        if (cat == SC_CLOSE || cat == SC_SP || cat == SC_SEP || cat == SC_CR || cat == SC_LF)
+            && match_sb9(before0, before1, before2, before3) {
+            continue
+        }
+        // SB10
+        if (cat == SC_SP || cat == SC_SEP || cat == SC_CR || cat == SC_LF)
+            && match_sb8a(before0, before1, before2, before3) {
+            continue
+        }
+        // SB11
+        if match_sb11(before0, before1, before2, before3) {
+            boundaries_push(mut bounds, starts[i])
+            continue
+        }
+        // SB998: no break
+    }
+
+    // SB2: break at end of text unless the state never left Sot/Eot.
+    if p3 != SP_SOT && p3 != SP_EOT {
+        boundaries_push(mut bounds, s.len())
+    }
+    bounds
+}
+
+priv fn boundaries_push(mut bounds: Vec<u64>, b: u64) {
+    if bounds.len() == 0u64 || b > bounds[bounds.len() - 1u64] {
+        bounds.push(b)
+    }
+}
+
+priv fn is_format_extend(cat: u8) -> bool {
+    cat == WC_FORMAT || cat == WC_EXTEND || cat == WC_ZWJ
+}
+
+priv fn word_cat_of(c: u32) -> u8 {
+    match range_find(WORD_TABLE_RANGES, c) {
+        .Some(i) => WORD_TABLE_VALUES[i],
+        .None => 1u8,
+    }
+}
+
+priv fn sentence_cat_of(c: u32) -> u8 {
+    match range_find(SENTENCE_TABLE_RANGES, c) {
+        .Some(i) => SENTENCE_TABLE_VALUES[i],
+        .None => 1u8,
+    }
+}
+
+priv fn is_pictographic(c: u32) -> bool {
+    match range_find(PICTOGRAPHIC_RANGES, c) {
+        .Some(_i) => true,
+        .None => false,
+    }
+}
+
+priv fn sentence_state_part(cat: u8) -> u8 {
+    if cat == SC_CR {
+        SP_CR
+    } else if cat == SC_LF {
+        SP_LF
+    } else if cat == SC_SEP {
+        SP_SEP
+    } else if cat == SC_ATERM {
+        SP_ATERM
+    } else if cat == SC_UPPER || cat == SC_LOWER {
+        SP_UPPERLOWER
+    } else if cat == SC_CLOSE {
+        SP_CLOSEPLUS
+    } else if cat == SC_SP {
+        SP_SPPLUS
+    } else if cat == SC_STERM {
+        SP_STERM
+    } else {
+        SP_OTHER
+    }
+}
+
+priv fn state_part_at(p0: u8, p1: u8, p2: u8, p3: u8, idx: u64) -> u8 {
+    if idx == 0u64 {
+        p0
+    } else if idx == 1u64 {
+        p1
+    } else if idx == 2u64 {
+        p2
+    } else {
+        p3
+    }
+}
+
+/// SB8: ATerm Close* Sp* x (not (OLetter | Upper | Lower | ParaSep | SATerm))* Lower
+priv fn match_sb8(p0: u8, p1: u8, p2: u8, p3: u8, cats: Vec<u8>, j: u64, n: u64) -> bool {
+    let idx: u64 = if p3 == SP_SPPLUS { 2u64 } else { 3u64 }
+    let part: u8 = state_part_at(p0, p1, p2, p3, idx)
+    let idx2: u64 = if part == SP_CLOSEPLUS { idx - 1u64 } else { idx }
+    let part2: u8 = state_part_at(p0, p1, p2, p3, idx2)
+    if part2 == SP_ATERM {
+        for k in j..n {
+            let c: u8 = cats[k]
+            if c == SC_LOWER {
+                return true
+            }
+            if c == SC_OLETTER || c == SC_UPPER || c == SC_SEP || c == SC_CR || c == SC_LF
+                || c == SC_STERM || c == SC_ATERM {
+                return false
+            }
+        }
+    }
+    false
+}
+
+/// SB8a: SATerm Close* Sp*
+priv fn match_sb8a(p0: u8, p1: u8, p2: u8, p3: u8) -> bool {
+    let idx: u64 = if p3 == SP_SPPLUS { 2u64 } else { 3u64 }
+    let part: u8 = state_part_at(p0, p1, p2, p3, idx)
+    let idx2: u64 = if part == SP_CLOSEPLUS { idx - 1u64 } else { idx }
+    let part2: u8 = state_part_at(p0, p1, p2, p3, idx2)
+    part2 == SP_STERM || part2 == SP_ATERM
+}
+
+/// SB9: SATerm Close*
+priv fn match_sb9(p0: u8, p1: u8, p2: u8, p3: u8) -> bool {
+    let idx: u64 = if p3 == SP_CLOSEPLUS { 2u64 } else { 3u64 }
+    let part: u8 = state_part_at(p0, p1, p2, p3, idx)
+    part == SP_STERM || part == SP_ATERM
+}
+
+/// SB11: SATerm Close* Sp* ParaSep?
+priv fn match_sb11(p0: u8, p1: u8, p2: u8, p3: u8) -> bool {
+    let idx: u64 = if p3 == SP_SEP || p3 == SP_CR || p3 == SP_LF { 2u64 } else { 3u64 }
+    let part: u8 = state_part_at(p0, p1, p2, p3, idx)
+    let idx2: u64 = if part == SP_SPPLUS { idx - 1u64 } else { idx }
+    let part2: u8 = state_part_at(p0, p1, p2, p3, idx2)
+    let idx3: u64 = if part2 == SP_CLOSEPLUS { idx2 - 1u64 } else { idx2 }
+    let part3: u8 = state_part_at(p0, p1, p2, p3, idx3)
+    part3 == SP_STERM || part3 == SP_ATERM
+}

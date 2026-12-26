@@ -1,0 +1,179 @@
+/// Unicode Line Breaking Algorithm (UAX #14) pair table.
+///
+/// Ported from unicode-linebreak 0.1.5 (`src/lib.rs`, `src/shared.rs`, `src/tables.rs`),
+/// UCD 15.0.0, licence: Apache-2.0, Copyright (c) 2017-2019 Wim Looman.
+///
+/// `linebreak_class` returns the Line_Break property from the 3-level trie in
+/// `tables_linebreak.blood`. `break_opportunities` returns the byte offsets at which a
+/// line break is allowed (including end-of-text), using the crate's `PAIR_TABLE` and
+/// state machine.
+namespace unicode
+
+/// Unicode line breaking class (UAX #14), in the crate's enum order.
+@derive(Copy, Eq, Show)
+pub enum BreakClass {
+    Mandatory,
+    CarriageReturn,
+    LineFeed,
+    CombiningMark,
+    NextLine,
+    Surrogate,
+    WordJoiner,
+    ZeroWidthSpace,
+    NonBreakingGlue,
+    Space,
+    ZeroWidthJoiner,
+    BeforeAndAfter,
+    After,
+    Before,
+    Hyphen,
+    Contingent,
+    ClosePunctuation,
+    CloseParenthesis,
+    Exclamation,
+    Inseparable,
+    NonStarter,
+    OpenPunctuation,
+    Quotation,
+    InfixSeparator,
+    Numeric,
+    Postfix,
+    Prefix,
+    Symbol,
+    Ambiguous,
+    Alphabetic,
+    ConditionalJapaneseStarter,
+    EmojiBase,
+    EmojiModifier,
+    HangulLvSyllable,
+    HangulLvtSyllable,
+    HebrewLetter,
+    Ideographic,
+    HangulLJamo,
+    HangulVJamo,
+    HangulTJamo,
+    RegionalIndicator,
+    ComplexContext,
+    Unknown,
+}
+
+priv const LBC_ZERO_WIDTH_JOINER: u8 = 10u8
+priv const ALLOWED_BREAK_BIT: u8 = 0x80u8
+priv const MANDATORY_BREAK_BIT: u8 = 0x40u8
+priv const LINEBREAK_EOT: u64 = 43u64
+priv const LINEBREAK_SOT: u64 = 44u64
+priv const BMP_LIMIT: u32 = 65536u32
+priv const SHIFT_3: u32 = 4u32
+priv const SHIFT_2: u32 = 9u32
+priv const SHIFT_1: u32 = 14u32
+priv const BMP_SHIFT: u32 = 6u32
+priv const BMP_INDEX_LENGTH: u32 = 1024u32
+priv const OMITTED_BMP_INDEX_1_LENGTH: u32 = 4u32
+priv const INDEX_2_BLOCK_MASK: u32 = 31u32
+priv const INDEX_3_BLOCK_MASK: u32 = 31u32
+priv const SMALL_DATA_BLOCK_MASK: u32 = 15u32
+priv const BMP_DATA_BLOCK_MASK: u32 = 63u32
+
+/// The Line_Break class of the Unicode scalar value `c`.
+pub fn linebreak_class(c: u32) -> BreakClass {
+    break_class_from_u8(linebreak_class_index(c))
+}
+
+/// Byte offsets at which a line break is allowed in `s`, including end-of-text.
+/// Break offsets are the index of the character succeeding the break.
+pub fn break_opportunities(s: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let state: u64 = LINEBREAK_SOT
+    let was_zwj: bool = false
+    let at: u64 = 0u64
+    while at < s.len() {
+        let d = s.decode_char(at)
+        let cls: u8 = linebreak_class_index(d.c)
+        let val: u8 = PAIR_TABLE[state][cls]
+        let mandatory: bool = (val & MANDATORY_BREAK_BIT) != 0u8
+        let allowed: bool = (val & ALLOWED_BREAK_BIT) != 0u8
+        let is_break: bool = allowed && (!was_zwj || mandatory)
+        state = (val & 0x3Fu8).to_u64()
+        was_zwj = cls == LBC_ZERO_WIDTH_JOINER
+        if is_break {
+            out.push(at)
+        }
+        at += d.len
+    }
+    let val: u8 = PAIR_TABLE[state][LINEBREAK_EOT]
+    let mandatory: bool = (val & MANDATORY_BREAK_BIT) != 0u8
+    let allowed: bool = (val & ALLOWED_BREAK_BIT) != 0u8
+    let is_break: bool = allowed && (!was_zwj || mandatory)
+    if is_break {
+        out.push(s.len())
+    }
+    out
+}
+
+/// Look up the Line_Break class index in the ported trie.
+priv fn linebreak_class_index(c: u32) -> u8 {
+    let data_pos: u32 = 0u32
+    if c < BMP_LIMIT {
+        let i: u32 = c >> BMP_SHIFT
+        data_pos = BREAK_PROP_TRIE_INDEX[i].to_u32() + (c & BMP_DATA_BLOCK_MASK)
+    } else if c < BREAK_PROP_TRIE_HIGH_START {
+        let i1: u32 = c >> SHIFT_1
+        let i2: u32 = BREAK_PROP_TRIE_INDEX[(i1 + BMP_INDEX_LENGTH - OMITTED_BMP_INDEX_1_LENGTH).to_u64()].to_u32()
+            + ((c >> SHIFT_2) & INDEX_2_BLOCK_MASK)
+        let i3_block: u32 = BREAK_PROP_TRIE_INDEX[i2.to_u64()].to_u32()
+        let i3_pos: u32 = (c >> SHIFT_3) & INDEX_3_BLOCK_MASK
+        let data_block: u32 = BREAK_PROP_TRIE_INDEX[(i3_block + i3_pos).to_u64()].to_u32()
+        data_pos = data_block + (c & SMALL_DATA_BLOCK_MASK)
+    } else {
+        return 42u8
+    }
+    BREAK_PROP_TRIE_DATA[data_pos.to_u64()]
+}
+
+priv fn break_class_from_u8(v: u8) -> BreakClass {
+    match v {
+        0u8 => .Mandatory,
+        1u8 => .CarriageReturn,
+        2u8 => .LineFeed,
+        3u8 => .CombiningMark,
+        4u8 => .NextLine,
+        5u8 => .Surrogate,
+        6u8 => .WordJoiner,
+        7u8 => .ZeroWidthSpace,
+        8u8 => .NonBreakingGlue,
+        9u8 => .Space,
+        10u8 => .ZeroWidthJoiner,
+        11u8 => .BeforeAndAfter,
+        12u8 => .After,
+        13u8 => .Before,
+        14u8 => .Hyphen,
+        15u8 => .Contingent,
+        16u8 => .ClosePunctuation,
+        17u8 => .CloseParenthesis,
+        18u8 => .Exclamation,
+        19u8 => .Inseparable,
+        20u8 => .NonStarter,
+        21u8 => .OpenPunctuation,
+        22u8 => .Quotation,
+        23u8 => .InfixSeparator,
+        24u8 => .Numeric,
+        25u8 => .Postfix,
+        26u8 => .Prefix,
+        27u8 => .Symbol,
+        28u8 => .Ambiguous,
+        29u8 => .Alphabetic,
+        30u8 => .ConditionalJapaneseStarter,
+        31u8 => .EmojiBase,
+        32u8 => .EmojiModifier,
+        33u8 => .HangulLvSyllable,
+        34u8 => .HangulLvtSyllable,
+        35u8 => .HebrewLetter,
+        36u8 => .Ideographic,
+        37u8 => .HangulLJamo,
+        38u8 => .HangulVJamo,
+        39u8 => .HangulTJamo,
+        40u8 => .RegionalIndicator,
+        41u8 => .ComplexContext,
+        _ => .Unknown,
+    }
+}
