@@ -1,0 +1,135 @@
+/// JSON Pointer (RFC 6901) parsing, escaping and resolution over `std.json.Value`.
+///
+/// Ported from jsonptr 0.8.2 (MIT/Apache-2.0), Copyright (c) 2022 Chance Dinkins.
+/// Also serves the RFC 6901 resolution example in jsonptr's documentation:
+/// `/foo/0`, `/`, `/a~1b`, `/c%d`, `/e^f`, `/g|h`, `/i\j`, `/k"l`, `/ `.
+namespace formats
+
+/// Escapes the `~` and `/` characters inside one already-split token.
+priv fn escape_token(token: str) -> str {
+    let out: str = ""
+    for c: u32 in token.chars() {
+        if c == '~' {
+            out.push("~0")
+        } else if c == '/' {
+            out.push("~1")
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+    out
+}
+
+/// Unescapes `~1` -> `/` and `~0` -> `~`, rejecting any other `~` escape.
+priv fn unescape_token(token: str) -> str fails { Error } {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let n: u64 = token.len()
+    while i < n {
+        let b: u8 = token.byte(i)
+        if b == '~' {
+            if i + 1 >= n { fail Error.InvalidEscape }
+            let nb: u8 = token.byte(i + 1)
+            if nb == '0' {
+                out.push_byte('~')
+            } else if nb == '1' {
+                out.push_byte('/')
+            } else {
+                fail Error.InvalidEscape
+            }
+            i += 2
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    try { out.to_str()? } catch { std.Malformed { .. } => fail Error.InvalidUtf8 }
+}
+
+/// Parses an RFC 6901 pointer into decoded reference tokens.
+/// `""` yields an empty token list; a non-empty pointer must start with `/`.
+pub fn parse(pointer: str) -> Vec<str> fails { Error } {
+    let tokens: Vec<str> = []
+    let n: u64 = pointer.len()
+    if n == 0 { return tokens }
+    if pointer.byte(0) != '/' { fail Error.InvalidPointer }
+    let start: u64 = 1
+    let i: u64 = 1
+    while i < n {
+        if pointer.byte(i) == '/' {
+            tokens.push(unescape_token(pointer[start..i])?)
+            start = i + 1
+        }
+        i += 1
+    }
+    tokens.push(unescape_token(pointer[start..n])?)
+    tokens
+}
+
+/// Encodes decoded tokens as an RFC 6901 pointer.
+pub fn to_str(tokens: Vec<str>) -> str {
+    let out: str = ""
+    for tok in tokens {
+        out.push_byte('/')
+        out.push(escape_token(tok))
+    }
+    out
+}
+
+/// Parses an RFC 6901 array index (`0` or `[1-9][0-9]*`), rejecting leading zeros and `-`.
+priv fn parse_array_index(token: str) -> Option<u64> {
+    let n: u64 = token.len()
+    if n == 0 { return .None }
+    let b0: u8 = token.byte(0)
+    if b0 < '0' || b0 > '9' { return .None }
+    if b0 == '0' && n > 1 { return .None }
+    try { .Some(std.num.parse_u64(token)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow {} => .None,
+    }
+}
+
+/// Resolves decoded `tokens` against `value`. Missing paths, type mismatches and
+/// malformed array indices return `.None`.
+pub fn resolve_tokens(value: std.json.Value, tokens: Vec<str>) -> Option<std.json.Value> {
+    let cur: std.json.Value = value.clone()
+    for tok in tokens {
+        match cur {
+            std.json.Value.Object { keys, values } => {
+                let found: bool = false
+                let next: std.json.Value = .Null
+                let n: u64 = std.num.min<u64>(keys.len(), values.len())
+                for i in 0..n {
+                    if keys.get(i) == tok {
+                        found = true
+                        next = values.get(i).clone()
+                    }
+                }
+                if !found { return .None }
+                cur = next
+            },
+            std.json.Value.List { items } => {
+                let idx: Option<u64> = parse_array_index(tok)
+                let .Some(index) = idx else { return .None }
+                if index >= items.len() { return .None }
+                cur = items.get(index).clone()
+            },
+            std.json.Value.Null | std.json.Value.Bool { .. }
+            | std.json.Value.Number { .. } | std.json.Value.Str { .. } => return .None,
+        }
+    }
+    .Some(cur)
+}
+
+/// Resolves `pointer` against `value`, returning `.None` for an invalid pointer or
+/// a path that does not exist.
+pub fn resolve(value: std.json.Value, pointer: str) -> Option<std.json.Value> {
+    let parsed: Vec<str> = try { parse(pointer)? } catch {
+        Error.InvalidXml | Error.InvalidMagic | Error.InvalidTrailer | Error.InvalidObject
+        | Error.UnsupportedObject | Error.InvalidBase64 | Error.InvalidInteger | Error.InvalidReal
+        | Error.InvalidPointer | Error.InvalidEscape | Error.InvalidPatch | Error.MissingPath
+        | Error.TestFailed | Error.InvalidFaxData | Error.InvalidBoundary
+        | Error.IncompleteMultipart | Error.InvalidUtf8 => return .None,
+    }
+    resolve_tokens(value, parsed)
+}

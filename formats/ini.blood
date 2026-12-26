@@ -1,0 +1,333 @@
+/// INI parser and writer.
+///
+/// Ported from rust-ini 0.21.3 (MIT), Copyright (c) 2014 Y. T. CHUNG.
+/// Simplified single-pass subset: whole-line `;`/`#` comments, `[section]`,
+/// `key=value` / `key:value`, single/double quoted values (including multi-line
+/// quoted values), partial quoting, and basic backslash escapes.
+/// The general/default section is named `""`.
+namespace formats
+
+priv struct IniEntry {
+    priv section: str
+    priv key: str
+    priv value: str
+}
+
+/// A parsed INI document preserving section and property insertion order.
+pub struct Ini {
+    priv entries: Vec<IniEntry>
+    priv order: Vec<str>
+}
+
+/// Normalizes CRLF and CR line endings to LF.
+priv fn normalize_ini_newlines(text: str) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    let n: u64 = text.len()
+    while i < n {
+        let b: u8 = text.byte(i)
+        if b == '\r' {
+            out.push_byte('\n')
+            if i + 1 < n && text.byte(i + 1) == '\n' {
+                i += 2
+            } else {
+                i += 1
+            }
+        } else {
+            let d: std.text.Decoded = std.text.decode_char(text, i)
+            out.push(text[i..i + d.len].clone())
+            i += d.len
+        }
+    }
+    out
+}
+
+/// Finds the first `=` or `:` separator in `line`, or `line.len()`.
+priv fn find_ini_separator(line: str) -> u64 {
+    let i: u64 = 0
+    while i < line.len() {
+        let b: u8 = line.byte(i)
+        if b == '=' || b == ':' { return i }
+        i += 1
+    }
+    line.len()
+}
+
+priv fn ini_hex_digit(b: u8) -> i64 {
+    if b >= '0' && b <= '9' { return (b - '0').to_i64() }
+    if b >= 'a' && b <= 'f' { return (b - 'a').to_i64() + 10 }
+    if b >= 'A' && b <= 'F' { return (b - 'A').to_i64() + 10 }
+    -1
+}
+
+/// Decodes rust-ini's default backslash escapes in a raw value fragment.
+priv fn decode_ini_escapes(raw: str) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    let n: u64 = raw.len()
+    while i < n {
+        let b: u8 = raw.byte(i)
+        if b == '\\' && i + 1 < n {
+            let c: u8 = raw.byte(i + 1)
+            if c == '0' {
+                out.push(std.text.from_scalar(0))
+                i += 2
+            } else if c == 'a' {
+                out.push(std.text.from_scalar(7))
+                i += 2
+            } else if c == 'b' {
+                out.push(std.text.from_scalar(8))
+                i += 2
+            } else if c == 't' {
+                out.push(std.text.from_scalar(9))
+                i += 2
+            } else if c == 'n' {
+                out.push(std.text.from_scalar(10))
+                i += 2
+            } else if c == 'v' {
+                out.push(std.text.from_scalar(11))
+                i += 2
+            } else if c == 'f' {
+                out.push(std.text.from_scalar(12))
+                i += 2
+            } else if c == 'r' {
+                out.push(std.text.from_scalar(13))
+                i += 2
+            } else if c == '\n' {
+                i += 2
+            } else if c == 'x' && i + 5 < n {
+                let h0: i64 = ini_hex_digit(raw.byte(i + 2))
+                let h1: i64 = ini_hex_digit(raw.byte(i + 3))
+                let h2: i64 = ini_hex_digit(raw.byte(i + 4))
+                let h3: i64 = ini_hex_digit(raw.byte(i + 5))
+                if h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0 {
+                    let cp: u32 = (h0 * 4096 + h1 * 256 + h2 * 16 + h3).to_u32()
+                    out.push(std.text.from_scalar(cp))
+                    i += 6
+                } else {
+                    out.push(std.text.from_scalar(c.to_u32()))
+                    i += 2
+                }
+            } else {
+                // Unknown escape drops the backslash, matching rust-ini's default.
+                out.push(std.text.from_scalar(c.to_u32()))
+                i += 2
+            }
+        } else if b < 128 {
+            out.push_byte(b)
+            i += 1
+        } else {
+            let d: std.text.Decoded = std.text.decode_char(raw, i)
+            out.push(raw[i..i + d.len].clone())
+            i += d.len
+        }
+    }
+    out
+}
+
+/// Parses one value starting at `start`, following rust-ini's default quote and
+/// escape handling. Returns `(value, next_line_offset)`.
+priv fn parse_ini_value(src: str, start: u64) -> (str, u64) {
+    let val: str = ""
+    let n: u64 = src.len()
+    let pos: u64 = start
+    while pos < n && (src.byte(pos) == ' ' || src.byte(pos) == '\t') { pos += 1 }
+    let first: bool = true
+    let done: bool = false
+    while !done && pos < n {
+        let b: u8 = src.byte(pos)
+        if b == '\n' {
+            pos += 1
+            break
+        }
+        if b == '"' || b == '\'' {
+            let quote: u8 = b
+            pos += 1
+            let seg_start: u64 = pos
+            let closed: bool = false
+            while pos < n {
+                let c: u8 = src.byte(pos)
+                if c == '\\' && pos + 1 < n {
+                    pos += 2
+                    continue
+                }
+                if c == quote {
+                    closed = true
+                    break
+                }
+                pos += 1
+            }
+            val.push(decode_ini_escapes(src[seg_start..pos]))
+            if closed {
+                pos += 1
+                first = false
+            } else {
+                pos = n
+            }
+        } else {
+            let seg_start: u64 = pos
+            while pos < n && src.byte(pos) != '\n' { pos += 1 }
+            let decoded: str = decode_ini_escapes(src[seg_start..pos])
+            if first {
+                val.push(decoded.trim())
+            } else {
+                val.push(decoded.trim_end())
+            }
+            if pos < n && src.byte(pos) == '\n' { pos += 1 }
+            done = true
+        }
+    }
+    (val, pos)
+}
+
+priv fn vec_contains_str(xs: Vec<str>, needle: str) -> bool {
+    for x in xs {
+        if x == needle { return true }
+    }
+    false
+}
+
+pub fn Ini.parse(text: str) -> Ini {
+    let src: str = normalize_ini_newlines(text)
+    let entries: Vec<IniEntry> = []
+    let order: Vec<str> = [""]
+    let current: str = ""
+    let pos: u64 = 0
+    let n: u64 = src.len()
+    while pos < n {
+        let line_end: u64 = pos
+        while line_end < n && src.byte(line_end) != '\n' { line_end += 1 }
+        let line: str = src[pos..line_end].clone()
+        let trimmed: str = line.trim()
+        if trimmed.len() == 0 {
+            pos = line_end + 1
+            continue
+        }
+        let c0: u8 = trimmed.byte(0)
+        if c0 == ';' || c0 == '#' {
+            pos = line_end + 1
+            continue
+        }
+        if c0 == '[' {
+            let close: u64 = trimmed.len()
+            let i: u64 = 1
+            while i < trimmed.len() {
+                if trimmed.byte(i) == ']' {
+                    close = i
+                    break
+                }
+                i += 1
+            }
+            let name: str = trimmed[1..close].trim().clone()
+            current = name.clone()
+            if !vec_contains_str(order, name) { order.push(name) }
+            pos = line_end + 1
+            continue
+        }
+        let sep: u64 = find_ini_separator(line)
+        if sep < line.len() {
+            let key: str = line[0..sep].trim().clone()
+            let value_start: u64 = pos + sep + 1
+            let (val, next_pos): (str, u64) = parse_ini_value(src, value_start)
+            entries.push(IniEntry { section: current.clone(), key, value: val })
+            pos = next_pos
+        } else {
+            pos = line_end + 1
+        }
+    }
+    Ini { entries, order }
+}
+
+/// Returns the first value matching `section` and `key`, or `.None`.
+pub fn Ini.get(ini: Ini, section: str, key: str) -> Option<str> {
+    for e in ini.entries {
+        if e.section == section && e.key == key { return .Some(e.value.clone()) }
+    }
+    .None
+}
+
+/// Sets `key` in `section` to `value`, replacing the first existing match or appending.
+pub fn Ini.set(mut ini: Ini, section: str, key: str, value: str) {
+    for i in 0..ini.entries.len() {
+        if ini.entries[i].section == section && ini.entries[i].key == key {
+            ini.entries[i].value = value.clone()
+            return
+        }
+    }
+    if !vec_contains_str(ini.order, section) {
+        ini.order.push(section.clone())
+    }
+    ini.entries.push(IniEntry { section: section.clone(), key: key.clone(), value: value.clone() })
+}
+
+/// Section names in first-appearance order; the general/default section is `""`.
+pub fn Ini.sections(ini: Ini) -> Vec<str> {
+    ini.order.clone()
+}
+
+/// Escapes a string using rust-ini's default `EscapePolicy::Basics`.
+priv fn push_ini_escaped(mut out: str, text: str) {
+    for c: u32 in text.chars() {
+        if c == 92u32 {
+            out.push("\\\\")
+        } else if c == 0u32 {
+            out.push("\\0")
+        } else if c == 7u32 {
+            out.push("\\a")
+        } else if c == 8u32 {
+            out.push("\\b")
+        } else if c == 9u32 {
+            out.push("\\t")
+        } else if c == 10u32 {
+            out.push("\\n")
+        } else if c == 11u32 {
+            out.push("\\v")
+        } else if c == 12u32 {
+            out.push("\\f")
+        } else if c == 13u32 {
+            out.push("\\r")
+        } else if c < 32u32 || c == 127u32 {
+            out.push("\\x")
+            out.push(std.text.from_scalar(std.enc.hex_digit_lower(((c >> 12) & 15).to_u64()).to_u32()))
+            out.push(std.text.from_scalar(std.enc.hex_digit_lower(((c >> 8) & 15).to_u64()).to_u32()))
+            out.push(std.text.from_scalar(std.enc.hex_digit_lower(((c >> 4) & 15).to_u64()).to_u32()))
+            out.push(std.text.from_scalar(std.enc.hex_digit_lower((c & 15).to_u64()).to_u32()))
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+}
+
+/// Serializes the document as `key=value` lines with `[section]` headers.
+/// Sections are separated by one blank line; the default section has no header.
+pub fn Ini.to_str(ini: Ini) -> str {
+    let out: str = ""
+    let first_nonempty: bool = true
+    for sec in ini.order {
+        let has_entries: bool = false
+        for e in ini.entries {
+            if e.section == sec { has_entries = true }
+        }
+        if has_entries {
+            if first_nonempty {
+                first_nonempty = false
+            } else {
+                out.push_byte('\n')
+            }
+        }
+        if sec.len() > 0 {
+            out.push_byte('[')
+            push_ini_escaped(mut out, sec)
+            out.push("]\n")
+        }
+        for e in ini.entries {
+            if e.section == sec {
+                push_ini_escaped(mut out, e.key)
+                out.push_byte('=')
+                push_ini_escaped(mut out, e.value)
+                out.push_byte('\n')
+            }
+        }
+    }
+    out
+}
