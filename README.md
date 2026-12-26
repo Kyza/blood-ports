@@ -14,7 +14,7 @@ Six generic libraries, 46 source crates, one subagent per library:
 | `math` | num-complex, smawk, sketches-ddsketch, rand_distr |
 
 Every library is pure Blood (`caps: []`, no FFI, no dependencies beyond `std`). Source files are credited in
-each module header; see `NOTICE.md` for versions, licences and upstream repositories.
+each module header; see `NOTICE.md` for versions, licences and upstream repositories, and `LICENSES/` for the licence texts.
 
 ## Gates
 
