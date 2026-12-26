@@ -1,0 +1,10 @@
+// codecs: pure-Blood ports of small encoding/byte crates.
+// Sources: cobs 0.5.1, weezl 0.2.1, cesu8 1.1.0, simd_cesu8 1.2.1, half 2.7.1,
+// salsa20 0.11.0, aes 0.9.4, cbc 0.2.1, ctr 0.10.1, block-padding 0.4.2.
+// All source crates are MIT OR Apache-2.0 (cesu8: Apache-2.0/MIT,
+// Copyright 2012-2014 The Rust Project Developers and Eric Kidd).
+Package {
+    name: "codecs"
+    src: "."
+    caps: []
+}

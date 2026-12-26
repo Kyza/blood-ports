@@ -1,0 +1,48 @@
+// Ported from block-padding 0.4.2 (MIT OR Apache-2.0): src/lib.rs (`Pkcs7::raw_pad`,
+// `Pkcs7::raw_unpad` in strict mode). PKCS#7 pads with `block_size - (len % block_size)`
+// bytes, each equal to the pad length (always 1..=block_size bytes).
+namespace codecs
+
+/// PKCS#7-pads `data` to a multiple of `block_size` (1..=255).
+/// Traps via `assert` if `block_size` is outside 1..=255.
+pub fn pkcs7_pad(data: [u8], block_size: u64) -> Vec<u8> {
+    assert block_size >= 1u64 && block_size <= 255u64
+    let rem: u64 = data.len() % block_size
+    let pad_len: u64 = block_size - rem
+    let out: Vec<u8> = Vec.with_capacity(data.len() + pad_len)
+    for i in 0..data.len() {
+        out.push(data[i])
+    }
+    let pad: u8 = pad_len.to_u8()
+    for _ in 0..pad_len {
+        out.push(pad)
+    }
+    out
+}
+
+/// Strips and validates strict PKCS#7 padding.
+/// Fails with `Error.InvalidBlockSize` for `block_size` outside 1..=255,
+/// `Error.InvalidPadding` for empty/truncated/misaligned data or a bad pad byte.
+pub fn pkcs7_unpad(data: [u8], block_size: u64) -> Vec<u8> fails { Error } {
+    if block_size < 1u64 || block_size > 255u64 {
+        fail Error.InvalidBlockSize
+    }
+    if data.len() == 0u64 || data.len() % block_size != 0u64 {
+        fail Error.InvalidPadding
+    }
+    let n: u64 = data[data.len() - 1u64].to_u64()
+    if n == 0u64 || n > block_size || n > data.len() {
+        fail Error.InvalidPadding
+    }
+    let start: u64 = data.len() - n
+    for i in start..data.len() {
+        if data[i].to_u64() != n {
+            fail Error.InvalidPadding
+        }
+    }
+    let out: Vec<u8> = Vec.with_capacity(start)
+    for i in 0..start {
+        out.push(data[i])
+    }
+    out
+}

@@ -1,0 +1,36 @@
+// Ported from ctr 0.10.1 (MIT OR Apache-2.0): src/ctr_core.rs (next_block/current_block)
+// and src/flavors/ctr128.rs (Ctr128BE, big-endian full-block counter).
+namespace codecs
+
+/// Increments a 16-byte big-endian counter in place, wrapping modulo 2^128.
+priv fn ctr_increment(mut counter: [u8; 16]) {
+    for idx in 0..16u64 {
+        let pos: u64 = 15u64 - idx
+        let sum: u16 = counter[pos].to_u16() + 1u16
+        counter[pos] = (sum & 0xFFu16).to_u8()
+        if sum <= 0xFFu16 {
+            return
+        }
+    }
+}
+
+/// XORs `data` with the raw AES-CTR keystream (16-byte initial counter block, big-endian
+/// incrementing) for arbitrary `data` length.
+pub fn ctr_xor(k: AesKey, iv: [u8; 16], data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    let counter: [u8; 16] = [0u8; 16]
+    for j in 0..16u64 {
+        counter[j] = iv[j]
+    }
+    let i: u64 = 0u64
+    while i < data.len() {
+        let stream: [u8; 16] = k.encrypt_block(counter)
+        let take: u64 = if data.len() - i < 16u64 { data.len() - i } else { 16u64 }
+        for j in 0..take {
+            out.push(data[i + j] ^ stream[j])
+        }
+        ctr_increment(mut counter)
+        i += 16u64
+    }
+    out
+}

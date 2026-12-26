@@ -1,0 +1,679 @@
+namespace codecs.tests
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn hex_val(c: u8) -> u8 {
+    if c >= '0' && c <= '9' {
+        c - '0'
+    } else if c >= 'a' && c <= 'f' {
+        c - 'a' + 10u8
+    } else {
+        c - 'A' + 10u8
+    }
+}
+
+priv fn hex_bytes(hex: str) -> Vec<u8> {
+    let chars: [u8] = hex
+    assert chars.len() % 2u64 == 0u64
+    let out: Vec<u8> = Vec.with_capacity(chars.len() / 2u64)
+    for i in 0..chars.len() / 2u64 {
+        let hi: u8 = hex_val(chars[i * 2u64])
+        let lo: u8 = hex_val(chars[i * 2u64 + 1u64])
+        out.push((hi << 4u8) | lo)
+    }
+    out
+}
+
+priv fn hex16(hex: str) -> [u8; 16] {
+    let v: Vec<u8> = hex_bytes(hex)
+    assert v.len() == 16u64
+    let out: [u8; 16] = [0u8; 16]
+    for i in 0..16u64 {
+        out[i] = v[i]
+    }
+    out
+}
+
+priv fn same_hex(a: [u8], hex: str) -> bool {
+    let chars: [u8] = b"0123456789abcdef"
+    let out: Vec<u8> = Vec.with_capacity(a.len() * 2u64)
+    for i in 0..a.len() {
+        let b: u8 = a[i]
+        out.push(chars[(b >> 4u8).to_u64()])
+        out.push(chars[(b & 15u8).to_u64()])
+    }
+    let text: str = std.bytes.to_str(out) catch {
+        std.Malformed { .. } => return false
+    }
+    text == hex
+}
+
+@overflow(wrap)
+priv fn fnv1a(data: [u8]) -> u64 {
+    let h: u64 = 0xcbf29ce484222325u64
+    for i in 0..data.len() {
+        h ^= data[i].to_u64()
+        h *= 0x100000001b3u64
+    }
+    h
+}
+
+// ---- cobs 0.5.1 ----
+
+test "cobs upstream encode pairs" {
+    assert same_bytes(codecs.cobs_encode(b""), b"\x01")
+    assert same_bytes(codecs.cobs_encode(b"\x00"), b"\x01\x01")
+    assert same_bytes(codecs.cobs_encode(b"\x00\x00"), b"\x01\x01\x01")
+    assert same_bytes(codecs.cobs_encode(b"\x01\x02\x03\x04"), b"\x05\x01\x02\x03\x04")
+    assert same_bytes(codecs.cobs_encode(b"\x0a\x0b\x00\x0c"), b"\x03\x0a\x0b\x02\x0c")
+    assert same_bytes(codecs.cobs_encode(b"\x00\x00\x01\x00"), b"\x01\x01\x02\x01\x01")
+    assert same_bytes(codecs.cobs_encode(b"\xff\x00"), b"\x02\xff\x01")
+    assert same_bytes(codecs.cobs_encode(b"\x01"), b"\x02\x01")
+    assert codecs.cobs_max_encoding_length(0u64) == 1u64
+    assert codecs.cobs_max_encoding_length(254u64) == 255u64
+    assert codecs.cobs_max_encoding_length(255u64) == 257u64
+}
+
+test "cobs upstream decode and round-trip with zeros" {
+    let d0: Vec<u8> = codecs.cobs_decode(b"\x03\x0a\x0b\x02\x0c")?
+    assert same_bytes(d0, b"\x0a\x0b\x00\x0c")
+    let d1: Vec<u8> = codecs.cobs_decode(b"\x01\x01\x02\x01\x01")?
+    assert same_bytes(d1, b"\x00\x00\x01\x00")
+
+    let src: [u8] = b"\x00\x11\x00\x22\x00\x00\x7f\x00"
+    let enc: Vec<u8> = codecs.cobs_encode(src)
+    assert same_bytes(enc, b"\x01\x02\x11\x02\x22\x01\x02\x7f\x01")
+    let dec: Vec<u8> = codecs.cobs_decode(enc)?
+    assert same_bytes(dec, src)
+}
+
+test "cobs 254-byte maximal run and sentinel decode" {
+    let src: [u8; 254] = [1u8; 254]
+    let enc: Vec<u8> = codecs.cobs_encode(src)
+    assert enc.len() == 255u64
+    assert enc[0] == 255u8
+    assert enc[1] == 1u8
+    assert enc[254] == 1u8
+    let dec: Vec<u8> = codecs.cobs_decode(enc)?
+    assert dec.len() == 254u64
+    assert same_bytes(dec, src)
+
+    let sentinel: u8 = 0x5Au8
+    let raw: [u8] = b"\x05\x00\x09\x00"
+    let enc0: Vec<u8> = codecs.cobs_encode(raw)
+    let encs: Vec<u8> = Vec.with_capacity(enc0.len())
+    for i in 0..enc0.len() {
+        encs.push(enc0[i] ^ sentinel)
+    }
+    let decs: Vec<u8> = codecs.cobs_decode_with_sentinel(encs, sentinel)?
+    assert same_bytes(decs, raw)
+}
+
+test "cobs invalid frame fails" {
+    let bad: [u8; 8] = [68u8, 69u8, 65u8, 68u8, 66u8, 69u8, 69u8, 70u8]
+    let result: bool = try {
+        let _v: Vec<u8> = codecs.cobs_decode(bad)?
+        false
+    } catch {
+        codecs.Error.CobsInvalidFrame => true
+        e => fail e
+    }
+    assert result
+    let result2: bool = try {
+        let _v: Vec<u8> = codecs.cobs_decode(b"")?
+        false
+    } catch {
+        codecs.Error.CobsEmptyFrame => true
+        e => fail e
+    }
+    assert result2
+}
+
+// ---- weezl 0.2.1 (GIF-style LSB LZW) ----
+
+test "lzw upstream exact bytes" {
+    assert same_bytes(codecs.lzw_encode(b"", 2u32), b"\x2c")
+    assert same_bytes(codecs.lzw_encode(b"\x00", 1u32), b"\x32")
+    assert same_bytes(codecs.lzw_encode(b"\x00", 2u32), b"\x44\x01")
+    assert same_bytes(codecs.lzw_encode(b"\x00\x00", 2u32), b"\x04\x0a")
+    assert same_bytes(codecs.lzw_encode(b"\x01\x02\x03\x04", 8u32), b"\x00\x03\x08\x18\x40\x20\x20")
+    assert same_bytes(codecs.lzw_encode(b"\x0a\x0b\x00\x0c", 8u32), b"\x00\x15\x2c\x00\xc0\x20\x20")
+    assert same_bytes(codecs.lzw_encode(b"Hello, world", 8u32), b"\x00\x91\x94\x61\xc3\xe6\x0d\x0b\x10\x77\xde\xc8\x61\x43\x26\x20")
+}
+
+test "lzw decode exact upstream streams and round-trips" {
+    let d: Vec<u8> = codecs.lzw_decode(b"\x2c", 2u32)?
+    assert d.len() == 0u64
+    let d1: Vec<u8> = codecs.lzw_decode(b"\x32", 1u32)?
+    assert same_bytes(d1, b"\x00")
+    let dh: Vec<u8> = codecs.lzw_decode(b"\x00\x91\x94\x61\xc3\xe6\x0d\x0b\x10\x77\xde\xc8\x61\x43\x26\x20", 8u32)?
+    assert same_bytes(dh, b"Hello, world")
+
+    let inputs: [str; 5] = ["", "a", "Hello, world", "abcabcabcabc", "ABABABABABABABAB"]
+    for s in inputs {
+        let src: [u8] = s
+        let enc: Vec<u8> = codecs.lzw_encode(src, 8u32)
+        let dec: Vec<u8> = codecs.lzw_decode(enc, 8u32)?
+        assert same_bytes(dec, src)
+    }
+}
+
+test "lzw code-width growth and 4096-entry dictionary reset match weezl" {
+    let growth: Vec<u8> = Vec.new()
+    for i in 0..40u32 {
+        growth.push((i % 4u32).to_u8())
+        growth.push(((i * 7u32) % 4u32).to_u8())
+    }
+    let encoded: Vec<u8> = codecs.lzw_encode(growth, 2u32)
+    assert same_bytes(encoded, b"\x04\x32\x22\x13\x86\xca\x5c\x5a\xed\xcc\x68\x61\x7d\x54\x6a\xdf\x65\x21\xc7\x14")
+    let decoded: Vec<u8> = codecs.lzw_decode(encoded, 2u32)?
+    assert same_bytes(decoded, growth)
+
+    let big: Vec<u8> = Vec.with_capacity(12000u64)
+    for i in 0..12000u32 {
+        big.push(((i * 73u32 + (i >> 2u32) * 19u32) % 256u32).to_u8())
+    }
+    let be: Vec<u8> = codecs.lzw_encode(big, 8u32)
+    assert be.len() == 5228u64
+    assert fnv1a(be) == 0x27199a5d9143c3e2u64
+    let bd: Vec<u8> = codecs.lzw_decode(be, 8u32)?
+    assert same_bytes(bd, big)
+
+    let big2: Vec<u8> = Vec.with_capacity(12000u64)
+    for i in 0..12000u32 {
+        big2.push((((i * 73u32 + (i >> 2u32) * 19u32) % 256u32) & 3u32).to_u8())
+    }
+    let be2: Vec<u8> = codecs.lzw_encode(big2, 2u32)
+    assert be2.len() == 629u64
+    assert fnv1a(be2) == 0x07fb2fe99386d441u64
+    let bd2: Vec<u8> = codecs.lzw_decode(be2, 2u32)?
+    assert same_bytes(bd2, big2)
+}
+
+test "lzw invalid code fails" {
+    let result: bool = try {
+        let _v: Vec<u8> = codecs.lzw_decode(b"\x00\xff", 8u32)?
+        false
+    } catch {
+        codecs.Error.LzwInvalidCode => true
+        e => fail e
+    }
+    assert result
+    let result2: bool = try {
+        let _v: Vec<u8> = codecs.lzw_decode(b"\x00", 8u32)?
+        false
+    } catch {
+        codecs.Error.LzwInvalidCode => true
+        e => fail e
+    }
+    assert result2
+    let result3: bool = try {
+        let _v: Vec<u8> = codecs.lzw_decode(b"\x00", 13u32)?
+        false
+    } catch {
+        codecs.Error.LzwInvalidCodeSize => true
+        e => fail e
+    }
+    assert result3
+}
+
+// ---- cesu8 1.1.0 + simd_cesu8 1.2.1 ----
+
+test "cesu8 encodes BMP unchanged and supplementary chars as surrogate pairs" {
+    assert same_bytes(codecs.to_cesu8("a\u{e9}\u{65e5}"), b"a\xc3\xa9\xe6\x97\xa5")
+    assert same_bytes(codecs.to_cesu8("\u{1f600}"), b"\xed\xa0\xbd\xed\xb8\x80")
+    assert same_bytes(codecs.to_cesu8("\u{10400}"), b"\xed\xa0\x81\xed\xb0\x80")
+    assert same_bytes(codecs.to_cesu8("\u{10401}"), b"\xed\xa0\x81\xed\xb0\x81")
+    assert codecs.cesu8_needs_encoded("\u{1f600}")
+    assert !codecs.cesu8_needs_encoded("a\u{e9}\u{65e5}")
+}
+
+test "cesu8 decodes upstream vectors and round-trips" {
+    let bmp: str = codecs.from_cesu8(b"a\xc3\xa9\xe6\x97\xa5")?
+    assert bmp == "a\u{e9}\u{65e5}"
+    let emoji: str = codecs.from_cesu8(b"\xed\xa0\xbd\xed\xb8\x80")?
+    assert emoji == "\u{1f600}"
+    let icu: str = codecs.from_cesu8(b"M\xe6\x97\xa5\xed\xa0\x81\xed\xb0\x81\x7f")?
+    assert icu == "M\u{65e5}\u{10401}\u{7f}"
+    let sur1: str = codecs.from_cesu8(b"\xed\xa0\x81\xed\xb0\x81")?
+    assert sur1 == "\u{10401}"
+    // cesu8::from_cesu8 accepts already-valid UTF-8, including 4-byte UTF-8, unchanged.
+    let utf8_4: str = codecs.from_cesu8(b"\xf0\x9f\x98\x80")?
+    assert utf8_4 == "\u{1f600}"
+
+    let samples: [str; 4] = ["", "hello", "a\u{e9}\u{65e5}", "mix \u{1f600} \u{10401} end"]
+    for s in samples {
+        let enc: Vec<u8> = codecs.to_cesu8(s)
+        let dec: str = codecs.from_cesu8(enc)?
+        assert dec == s
+    }
+}
+
+test "cesu8 malformed input fails" {
+    let bad1: [u8] = b"\xed\xa0\xbd"
+    let r1: bool = try {
+        let _s: str = codecs.from_cesu8(bad1)?
+        false
+    } catch {
+        codecs.Error.Cesu8Invalid => true
+        e => fail e
+    }
+    assert r1
+    let bad2: [u8] = b"\xc2\x20"
+    let r2: bool = try {
+        let _s: str = codecs.from_cesu8(bad2)?
+        false
+    } catch {
+        codecs.Error.Cesu8Invalid => true
+        e => fail e
+    }
+    assert r2
+    let bad3: [u8] = b"\xed\xb8\x80"
+    let r3: bool = try {
+        let _s: str = codecs.from_cesu8(bad3)?
+        false
+    } catch {
+        codecs.Error.Cesu8Invalid => true
+        e => fail e
+    }
+    assert r3
+    let bad4: [u8] = b"\xf0\x9f\x98"
+    let r4: bool = try {
+        let _s: str = codecs.from_cesu8(bad4)?
+        false
+    } catch {
+        codecs.Error.Cesu8Invalid => true
+        e => fail e
+    }
+    assert r4
+}
+
+// ---- half 2.7.1 ----
+
+test "half special values and flags" {
+    assert codecs.Half.from_f32(0.0).bits() == 0x0000u16
+    assert codecs.Half.from_f32(-0.0).bits() == 0x8000u16
+    assert codecs.Half.from_f32(1.0).bits() == 0x3c00u16
+    assert codecs.Half.from_f32(65504.0).bits() == 0x7bffu16
+    assert codecs.Half.from_f32(1.0e6).bits() == 0x7c00u16
+    assert codecs.Half.from_f32(1.0e-10).bits() == 0x0000u16
+    assert codecs.Half.from_f32(-1.0e-10).bits() == 0x8000u16
+
+    let inf: codecs.Half = codecs.Half.from_bits(0x7c00u16)
+    assert inf.is_infinite() && !inf.is_nan() && !inf.is_sign_negative()
+    let ninf: codecs.Half = codecs.Half.from_bits(0xfc00u16)
+    assert ninf.is_infinite() && ninf.is_sign_negative()
+    let nan: codecs.Half = codecs.Half.from_f32(std.f32.NAN)
+    assert nan.bits() == 0x7e00u16
+    assert nan.is_nan() && !nan.is_infinite() && !nan.is_sign_negative()
+    assert codecs.Half.from_bits(0xfe00u16).is_nan()
+    assert codecs.Half.from_bits(0xfe00u16).is_sign_negative()
+}
+
+test "half to_f32 exact values, subnormals and flags" {
+    assert codecs.Half.from_bits(0x3c00u16).to_f32() == 1.0
+    assert codecs.Half.from_bits(0x7bffu16).to_f32() == 65504.0
+    assert codecs.Half.from_bits(0x8000u16).to_f32().to_bits() == 0x80000000u32
+    assert codecs.Half.from_bits(0x0000u16).to_f32().to_bits() == 0u32
+    assert codecs.Half.from_bits(0x0001u16).to_f32().to_bits() == 0x33800000u32
+    assert codecs.Half.from_bits(0x7c00u16).to_f32().to_bits() == 0x7f800000u32
+    assert codecs.Half.from_bits(0x7e00u16).to_f32().is_nan()
+    assert codecs.Half.from_bits(0x0001u16).is_sign_negative() == false
+    assert codecs.Half.from_bits(0x8001u16).is_sign_negative()
+}
+
+test "half nearest-even rounding ties" {
+    // 1 + 2^-11 is halfway between 0x3C00 (even) and 0x3C01 -> tie to even 0x3C00.
+    assert codecs.Half.from_f32(std.f32.from_bits(0x3f801000u32)).bits() == 0x3c00u16
+    // 1 + 3*2^-11 is halfway between 0x3C01 (odd) and 0x3C02 (even) -> 0x3C02.
+    assert codecs.Half.from_f32(std.f32.from_bits(0x3f803000u32)).bits() == 0x3c02u16
+    // Just above the first tie rounds up to 0x3C01.
+    assert codecs.Half.from_f32(std.f32.from_bits(0x3f801001u32)).bits() == 0x3c01u16
+    // NaN payload preserved (MSB set).
+    assert codecs.Half.from_f32(std.f32.from_bits(0x7fc02000u32)).is_nan()
+}
+
+test "bfloat16 conversion, truncation, rounding and flags" {
+    assert codecs.Bfloat16.from_f32(0.0).bits() == 0x0000u16
+    assert codecs.Bfloat16.from_f32(-0.0).bits() == 0x8000u16
+    assert codecs.Bfloat16.from_f32(1.0).bits() == 0x3f80u16
+    assert codecs.Bfloat16.from_f32(12.5).bits() == 0x4148u16
+    assert codecs.Bfloat16.from_f32(std.f32.from_bits(0x3f808000u32)).bits() == 0x3f80u16
+    assert codecs.Bfloat16.from_f32(std.f32.from_bits(0x3f818000u32)).bits() == 0x3f82u16
+    assert codecs.Bfloat16.from_f32(std.f32.from_bits(0x3f808001u32)).bits() == 0x3f81u16
+    assert codecs.Bfloat16.from_f32(std.f32.from_bits(0x3f807fffu32)).bits() == 0x3f80u16
+    assert codecs.Bfloat16.from_f32(std.f32.INFINITY).bits() == 0x7f80u16
+    assert codecs.Bfloat16.from_f32(std.f32.NEG_INFINITY).bits() == 0xff80u16
+    assert codecs.Bfloat16.from_f32(std.f32.NAN).bits() == 0x7fc0u16
+    assert codecs.Bfloat16.from_f32(std.f32.from_bits(0x7f7fffffu32)).bits() == 0x7f80u16
+
+    let inf: codecs.Bfloat16 = codecs.Bfloat16.from_bits(0x7f80u16)
+    assert inf.is_infinite() && !inf.is_nan() && !inf.is_sign_negative()
+    let nan: codecs.Bfloat16 = codecs.Bfloat16.from_bits(0x7fc0u16)
+    assert nan.is_nan() && !nan.is_infinite()
+    assert codecs.Bfloat16.from_bits(0xff80u16).is_sign_negative()
+    assert codecs.Bfloat16.from_bits(0x4148u16).to_f32() == 12.5
+    assert codecs.Bfloat16.from_bits(0x3f80u16).to_f32() == 1.0
+    assert codecs.Bfloat16.from_bits(0x8000u16).to_f32().to_bits() == 0x80000000u32
+    assert codecs.Bfloat16.from_bits(0x7f80u16).to_f32().to_bits() == 0x7f800000u32
+    assert codecs.Bfloat16.from_bits(0x7fc0u16).to_f32().is_nan()
+}
+
+// ---- salsa20 0.11.0 ----
+
+test "salsa20 upstream 256-bit key vectors" {
+    let key1: Vec<u8> = hex_bytes("8000000000000000000000000000000000000000000000000000000000000000")
+    let iv0: Vec<u8> = hex_bytes("0000000000000000")
+    let b1: [u8; 64] = codecs.salsa20_block(key1, iv0, 0u64)?
+    assert same_hex(b1, "e3be8fdd8beca2e3ea8ef9475b29a6e7003951e1097a5c38d23b7a5fad9f6844b22c97559e2723c7cbbd3fe4fc8d9a0744652a83e72a9c461876af4d7ef1a117")
+
+    let key0: [u8; 32] = [0u8; 32]
+    let iv1: Vec<u8> = hex_bytes("8000000000000000")
+    let zeros64: [u8; 64] = [0u8; 64]
+    let x1: Vec<u8> = codecs.salsa20_xor(key0, iv1, zeros64)?
+    assert same_hex(x1, "2aba3dc45b4947007b14c851cd694456b303ad59a465662803006705673d6c3e29f1d3510dfc0405463c03414e0e07e359f1f1816c68b2434a19d3eee0464873")
+
+    let ivhi: Vec<u8> = hex_bytes("0000000000000001")
+    let bhi: [u8; 64] = codecs.salsa20_block(key0, ivhi, 0u64)?
+    assert same_hex(bhi, "b47f96aa96786135297a3c4ec56a613d0b80095324ff43239d684c57ffe42e1c44f3cc011613db6cdc880999a1e65aed1287fcb11c839c37120765afa73e5075")
+}
+
+test "salsa20 upstream 256-byte long vector and counter increments" {
+    let key: Vec<u8> = hex_bytes("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")
+    let iv: Vec<u8> = hex_bytes("0301040105090206")
+    let zeros: [u8; 256] = [0u8; 256]
+    let out: Vec<u8> = codecs.salsa20_xor(key, iv, zeros)?
+    assert same_hex(out, "6ebcbdbf76fccc64ab05542bee8a67cbc28fa2e141fbefbb3a2f9b221909c8d7d4295258cb539770dd24d7ac3443769ffa27a50e60644264dc8b6b612683372e085d0a12bf240b189ce2b78289862b56fdc9fcffc33bef9325a2e81b98fb3fb9aa04cf434615ceffeb985c1cb08d8440e90b1d56ddeaea16d9e15affff1f698c483c7a466af1fe062574adfd2b06a62b4d98440719ea776385c470349a7ed6969583463ed5d26b8fefccb205da0f5bfa98c77812fe756b09eacc282aa42f4bafa79633189046e2b20f35b3e0e54aa3b929e23c0f47dc7bcd4f928b2a9764be7d4b8a50f980a50b35ad8087375e0c556ecbe6a7161e8653ce9391e1e6710ed4f1")
+    let b3: [u8; 64] = codecs.salsa20_block(key, iv, 3u64)?
+    assert same_bytes(b3, out[192..256u64])
+    let b0: [u8; 64] = codecs.salsa20_block(key, iv, 0u64)?
+    assert same_bytes(b0, out[0..64u64])
+}
+
+test "salsa20 128-bit key vector and XSalsa20 vectors" {
+    let key16: Vec<u8> = hex_bytes("80000000000000000000000000000000")
+    let iv0: Vec<u8> = hex_bytes("0000000000000000")
+    let b16: [u8; 64] = codecs.salsa20_block(key16, iv0, 0u64)?
+    assert same_hex(b16, "4dfa5e481da23ea09a31022050859936da52fcee218005164f267cb65f5cfd7f2b4f97e0ff16924a52df269515110a07f9e460bc65ef95da58f740b7d1dbb0aa")
+    let zeros16: [u8; 16] = [0u8; 16]
+    let x16: Vec<u8> = codecs.salsa20_xor(key16, iv0, zeros16)?
+    assert same_bytes(x16, b16[0..16u64])
+
+    let xkey: [u8] = b"this is 32-byte key for xsalsa20"
+    let xnonce: [u8] = b"24-byte nonce for xsalsa"
+    let zeros64: [u8; 64] = [0u8; 64]
+    let xzeros: Vec<u8> = codecs.xsalsa20_xor(xkey, xnonce, zeros64)?
+    assert same_hex(xzeros, "4848297feb1fb52fb66d81609bd547fabcbe7026edc8b5e5e449d088bfa69c088f5d8da1d791267c2c195a7f8cae9c4b4050d08ce6d3a151ec265f3a58e47648")
+    let hello: [u8] = b"Hello world!"
+    let xhello: Vec<u8> = codecs.xsalsa20_xor(xkey, xnonce, hello)?
+    assert same_hex(xhello, "002d4513843fc240c401e541")
+}
+
+test "salsa20 invalid key and nonce lengths fail" {
+    let key32: [u8; 32] = [0u8; 32]
+    let key15: [u8; 15] = [0u8; 15]
+    let nonce8: [u8; 8] = [0u8; 8]
+    let nonce7: [u8; 7] = [0u8; 7]
+    let nonce24: [u8; 24] = [0u8; 24]
+    let r1: bool = try {
+        let _b: [u8; 64] = codecs.salsa20_block(key15, nonce8, 0u64)?
+        false
+    } catch {
+        codecs.Error.Salsa20InvalidKeyLength => true
+        e => fail e
+    }
+    assert r1
+    let r2: bool = try {
+        let _b: [u8; 64] = codecs.salsa20_block(key32, nonce7, 0u64)?
+        false
+    } catch {
+        codecs.Error.Salsa20InvalidNonceLength => true
+        e => fail e
+    }
+    assert r2
+    let r3: bool = try {
+        let _v: Vec<u8> = codecs.salsa20_xor(key15, nonce8, nonce8)?
+        false
+    } catch {
+        codecs.Error.Salsa20InvalidKeyLength => true
+        e => fail e
+    }
+    assert r3
+    let r4: bool = try {
+        let _v: Vec<u8> = codecs.xsalsa20_xor(key15, nonce24, nonce8)?
+        false
+    } catch {
+        codecs.Error.Salsa20InvalidKeyLength => true
+        e => fail e
+    }
+    assert r4
+    let r5: bool = try {
+        let _v: Vec<u8> = codecs.xsalsa20_xor(key32, nonce8, nonce8)?
+        false
+    } catch {
+        codecs.Error.Salsa20InvalidNonceLength => true
+        e => fail e
+    }
+    assert r5
+}
+
+// ---- aes 0.9.4, cbc 0.2.1, ctr 0.10.1 ----
+
+test "aes FIPS-197 AES-128/192/256 encrypt and decrypt vectors" {
+    let pt128: [u8; 16] = hex16("00112233445566778899aabbccddeeff")
+    let k128: codecs.AesKey = codecs.AesKey.new(hex_bytes("000102030405060708090a0b0c0d0e0f"))?
+    assert k128.rounds == 10u64
+    let c128: [u8; 16] = k128.encrypt_block(pt128)
+    assert same_hex(c128, "69c4e0d86a7b0430d8cdb78070b4c55a")
+    let p128: [u8; 16] = k128.decrypt_block(c128)
+    assert same_bytes(p128, pt128)
+
+    let k192: codecs.AesKey = codecs.AesKey.new(hex_bytes("000102030405060708090a0b0c0d0e0f1011121314151617"))?
+    assert k192.rounds == 12u64
+    let c192: [u8; 16] = k192.encrypt_block(pt128)
+    assert same_hex(c192, "dda97ca4864cdfe06eaf70a0ec0d7191")
+    let p192: [u8; 16] = k192.decrypt_block(c192)
+    assert same_bytes(p192, pt128)
+
+    let k256: codecs.AesKey = codecs.AesKey.new(hex_bytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"))?
+    assert k256.rounds == 14u64
+    let c256: [u8; 16] = k256.encrypt_block(pt128)
+    assert same_hex(c256, "8ea2b7ca516745bfeafc49904b496089")
+    let p256: [u8; 16] = k256.decrypt_block(c256)
+    assert same_bytes(p256, pt128)
+}
+
+test "aes invalid key length fails" {
+    let bad: [u8] = b"\x00\x01\x02\x03"
+    let r1: bool = try {
+        let _k: codecs.AesKey = codecs.AesKey.new(bad)?
+        false
+    } catch {
+        codecs.Error.AesInvalidKeyLength => true
+        e => fail e
+    }
+    assert r1
+    let key20: [u8; 20] = [0u8; 20]
+    let r2: bool = try {
+        let _k: codecs.AesKey = codecs.AesKey.new(key20)?
+        false
+    } catch {
+        codecs.Error.AesInvalidKeyLength => true
+        e => fail e
+    }
+    assert r2
+}
+
+test "cbc NIST SP 800-38A F.2.1 AES-CBC vector" {
+    let key: codecs.AesKey = codecs.AesKey.new(hex_bytes("2b7e151628aed2a6abf7158809cf4f3c"))?
+    let iv: [u8; 16] = hex16("000102030405060708090a0b0c0d0e0f")
+    let pt: Vec<u8> = hex_bytes("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")
+    let ct: Vec<u8> = hex_bytes("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7")
+    let got: Vec<u8> = codecs.cbc_encrypt(key, iv, pt)?
+    assert same_bytes(got, ct)
+    let back: Vec<u8> = codecs.cbc_decrypt(key, iv, ct)?
+    assert same_bytes(back, pt)
+
+    let bad: [u8; 15] = [0u8; 15]
+    let r1: bool = try {
+        let _v: Vec<u8> = codecs.cbc_encrypt(key, iv, bad)?
+        false
+    } catch {
+        codecs.Error.InvalidInputLength => true
+        e => fail e
+    }
+    assert r1
+    let r2: bool = try {
+        let _v: Vec<u8> = codecs.cbc_decrypt(key, iv, bad)?
+        false
+    } catch {
+        codecs.Error.InvalidInputLength => true
+        e => fail e
+    }
+    assert r2
+    let empty: [u8] = []
+    let empty_out: Vec<u8> = codecs.cbc_encrypt(key, iv, empty)?
+    assert empty_out.len() == 0u64
+}
+
+test "ctr NIST SP 800-38A F.5.1 AES-CTR vector and big-endian counter" {
+    let key: codecs.AesKey = codecs.AesKey.new(hex_bytes("2b7e151628aed2a6abf7158809cf4f3c"))?
+    let iv: [u8; 16] = hex16("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")
+    let pt: Vec<u8> = hex_bytes("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710")
+    let ct: Vec<u8> = hex_bytes("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee")
+    let got: Vec<u8> = codecs.ctr_xor(key, iv, pt)
+    assert same_bytes(got, ct)
+    let back: Vec<u8> = codecs.ctr_xor(key, iv, got)
+    assert same_bytes(back, pt)
+
+    // Partial-block input XORs only the requested bytes.
+    let five: [u8] = pt[0..5u64]
+    let five_out: Vec<u8> = codecs.ctr_xor(key, iv, five)
+    assert five_out.len() == 5u64
+    assert same_bytes(five_out, ct[0..5u64])
+
+    // Counter increments the full 128-bit block big-endian, wrapping to zero.
+    let iv_ff: [u8; 16] = [0xffu8; 16]
+    let iv_zero: [u8; 16] = [0u8; 16]
+    let ks_ff: [u8; 16] = key.encrypt_block(iv_ff)
+    let ks_zero: [u8; 16] = key.encrypt_block(iv_zero)
+    let zeros32: [u8; 32] = [0u8; 32]
+    let wrapped: Vec<u8> = codecs.ctr_xor(key, iv_ff, zeros32)
+    assert same_bytes(wrapped[0..16u64], ks_ff)
+    assert same_bytes(wrapped[16..32u64], ks_zero)
+}
+
+// ---- block-padding 0.4.2 ----
+
+test "pkcs7 pad and unpad round-trips" {
+    let empty: [u8] = []
+    let p0: Vec<u8> = codecs.pkcs7_pad(empty, 16u64)
+    assert p0.len() == 16u64
+    assert p0[0] == 16u8 && p0[15] == 16u8
+    let u0: Vec<u8> = codecs.pkcs7_unpad(p0, 16u64)?
+    assert u0.len() == 0u64
+
+    let msg: [u8] = b"test"
+    let p1: Vec<u8> = codecs.pkcs7_pad(msg, 8u64)
+    assert same_bytes(p1, b"test\x04\x04\x04\x04")
+    let u1: Vec<u8> = codecs.pkcs7_unpad(p1, 8u64)?
+    assert same_bytes(u1, msg)
+
+    let full: [u8; 16] = [0xabu8; 16]
+    let p2: Vec<u8> = codecs.pkcs7_pad(full, 16u64)
+    assert p2.len() == 32u64
+    assert p2[16] == 16u8 && p2[31] == 16u8
+    let u2: Vec<u8> = codecs.pkcs7_unpad(p2, 16u64)?
+    assert same_bytes(u2, full)
+
+    // block_size = 1 pads one 0x01 byte.
+    let p3: Vec<u8> = codecs.pkcs7_pad(b"abc", 1u64)
+    assert same_bytes(p3, b"abc\x01")
+    let u3: Vec<u8> = codecs.pkcs7_unpad(p3, 1u64)?
+    assert same_bytes(u3, b"abc")
+
+    // Largest allowed block size.
+    let p255: Vec<u8> = codecs.pkcs7_pad(empty, 255u64)
+    assert p255.len() == 255u64 && p255[254] == 255u8
+    let u255: Vec<u8> = codecs.pkcs7_unpad(p255, 255u64)?
+    assert u255.len() == 0u64
+}
+
+test "pkcs7 rejects bad padding and block sizes" {
+    let bad_zero: [u8] = b"test\x00\x00\x00\x00"
+    let r1: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(bad_zero, 8u64)?
+        false
+    } catch {
+        codecs.Error.InvalidPadding => true
+        e => fail e
+    }
+    assert r1
+
+    let bad_mismatch: [u8] = b"test\x03\x03\x02\x04"
+    let r2: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(bad_mismatch, 8u64)?
+        false
+    } catch {
+        codecs.Error.InvalidPadding => true
+        e => fail e
+    }
+    assert r2
+
+    let bad_too_big: [u8] = b"test\x00\x00\x00\x09"
+    let r3: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(bad_too_big, 8u64)?
+        false
+    } catch {
+        codecs.Error.InvalidPadding => true
+        e => fail e
+    }
+    assert r3
+
+    let empty: [u8] = []
+    let r4: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(empty, 16u64)?
+        false
+    } catch {
+        codecs.Error.InvalidPadding => true
+        e => fail e
+    }
+    assert r4
+
+    let misaligned: [u8] = b"12345"
+    let r5: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(misaligned, 16u64)?
+        false
+    } catch {
+        codecs.Error.InvalidPadding => true
+        e => fail e
+    }
+    assert r5
+
+    let r6: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(b"\x01", 0u64)?
+        false
+    } catch {
+        codecs.Error.InvalidBlockSize => true
+        e => fail e
+    }
+    assert r6
+    let r7: bool = try {
+        let _v: Vec<u8> = codecs.pkcs7_unpad(b"\x01", 256u64)?
+        false
+    } catch {
+        codecs.Error.InvalidBlockSize => true
+        e => fail e
+    }
+    assert r7
+}

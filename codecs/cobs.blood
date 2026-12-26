@@ -1,0 +1,96 @@
+// Ported from cobs 0.5.1 (MIT OR Apache-2.0):
+// src/enc.rs (EncoderState / CobsEncoder) and src/dec.rs (decode_in_place_report / decode).
+// The crate's flat public names `encode` / `decode` are prefixed with `cobs_` because
+// Blood has a single flat namespace per package and weezl also exports `encode` / `decode`.
+namespace codecs
+
+/// Maximum encoded length for `source_len` bytes, matching `cobs::max_encoding_length`.
+pub fn cobs_max_encoding_length(source_len: u64) -> u64 {
+    if source_len == 0 {
+        return 1
+    }
+    source_len + (source_len + 253) / 254
+}
+
+/// Encodes `data` with Consistent Overhead Byte Stuffing (sentinel `0x00`, not appended).
+pub fn cobs_encode(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(cobs_max_encoding_length(data.len()))
+    out.push(0u8)
+    let code_idx: u64 = 0
+    let code: u16 = 1
+    for i in 0..data.len() {
+        let b: u8 = data[i]
+        if b == 0u8 {
+            out[code_idx] = code.to_u8()
+            code_idx = out.len()
+            out.push(0u8)
+            code = 1
+        } else {
+            out.push(b)
+            code += 1
+            if code == 255 {
+                out[code_idx] = 255u8
+                code = 1
+                if i + 1 < data.len() {
+                    code_idx = out.len()
+                    out.push(0u8)
+                } else {
+                    code_idx = out.len()
+                }
+            }
+        }
+    }
+    if code_idx < out.len() {
+        out[code_idx] = code.to_u8()
+    }
+    out
+}
+
+/// Decodes a COBS frame (with optional trailing `0x00` sentinel), matching `cobs::decode_vec`.
+pub fn cobs_decode(data: [u8]) -> Vec<u8> fails { Error } {
+    if data.len() == 0 {
+        fail Error.CobsEmptyFrame
+    }
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    let src_end: u64 = find_terminator(data)
+    if src_end == 0u64 {
+        fail Error.CobsInvalidFrame
+    }
+    let src: u64 = 0
+    while src < src_end {
+        let code: u8 = data[src]
+        if code != 1u8 && src + code.to_u64() > src_end {
+            fail Error.CobsInvalidFrame
+        }
+        src += 1
+        let run: u64 = code.to_u64() - 1
+        for _ in 0..run {
+            out.push(data[src])
+            src += 1
+        }
+        if code != 0xFFu8 && src < src_end {
+            out.push(0u8)
+        }
+    }
+    out
+}
+
+/// Decodes a COBS frame encoded with an arbitrary sentinel, matching
+/// `cobs::decode_vec_with_sentinel` (XOR every byte with `sentinel`, then decode).
+pub fn cobs_decode_with_sentinel(data: [u8], sentinel: u8) -> Vec<u8> fails { Error } {
+    let transformed: Vec<u8> = Vec.with_capacity(data.len())
+    for i in 0..data.len() {
+        transformed.push(data[i] ^ sentinel)
+    }
+    let out: Vec<u8> = cobs_decode(transformed)?
+    out
+}
+
+priv fn find_terminator(data: [u8]) -> u64 {
+    for i in 0..data.len() {
+        if data[i] == 0u8 {
+            return i
+        }
+    }
+    data.len()
+}

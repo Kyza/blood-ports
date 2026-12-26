@@ -1,0 +1,56 @@
+// Ported from cbc 0.2.1 (MIT OR Apache-2.0): src/encrypt.rs and src/decrypt.rs
+// (CBC chaining: encrypt XORs each block with the previous ciphertext block then encrypts;
+// decrypt decrypts then XORs with the previous ciphertext block).
+namespace codecs
+
+/// CBC-encrypts `plain` with raw blocks (no padding); `plain.len()` must be a multiple of 16.
+pub fn cbc_encrypt(k: AesKey, iv: [u8; 16], plain: [u8]) -> Vec<u8> fails { Error } {
+    if plain.len() % 16u64 != 0u64 {
+        fail Error.InvalidInputLength
+    }
+    let out: Vec<u8> = Vec.with_capacity(plain.len())
+    let prev: [u8; 16] = [0u8; 16]
+    for j in 0..16u64 {
+        prev[j] = iv[j]
+    }
+    let i: u64 = 0u64
+    while i < plain.len() {
+        let block: [u8; 16] = [0u8; 16]
+        for j in 0..16u64 {
+            block[j] = plain[i + j] ^ prev[j]
+        }
+        let enc: [u8; 16] = k.encrypt_block(block)
+        for j in 0..16u64 {
+            out.push(enc[j])
+            prev[j] = enc[j]
+        }
+        i += 16u64
+    }
+    out
+}
+
+/// CBC-decrypts `cipher` with raw blocks (no padding); `cipher.len()` must be a multiple of 16.
+pub fn cbc_decrypt(k: AesKey, iv: [u8; 16], cipher: [u8]) -> Vec<u8> fails { Error } {
+    if cipher.len() % 16u64 != 0u64 {
+        fail Error.InvalidInputLength
+    }
+    let out: Vec<u8> = Vec.with_capacity(cipher.len())
+    let prev: [u8; 16] = [0u8; 16]
+    for j in 0..16u64 {
+        prev[j] = iv[j]
+    }
+    let i: u64 = 0u64
+    while i < cipher.len() {
+        let block: [u8; 16] = [0u8; 16]
+        for j in 0..16u64 {
+            block[j] = cipher[i + j]
+        }
+        let dec: [u8; 16] = k.decrypt_block(block)
+        for j in 0..16u64 {
+            out.push(dec[j] ^ prev[j])
+            prev[j] = block[j]
+        }
+        i += 16u64
+    }
+    out
+}
