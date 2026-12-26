@@ -1,0 +1,92 @@
+/// General_Category groups and emoji properties.
+///
+/// Ported from:
+/// - unicode-properties 0.1.5 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0,
+///   licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) The Rust Project Developers.
+/// - unicode_categories 0.1.1 (`src/lib.rs`, `src/tables.rs`), licence: MIT OR Apache-2.0
+///   (the older per-category implementation of the same General_Category property).
+///
+/// The 30 General_Category values are grouped into the 7 `GeneralCategoryGroup`s
+/// (`Category`). The range tables (flat `[lo, hi, ...]` plus parallel value arrays) are in
+/// `blood`.
+namespace unicode
+
+/// Coarse General_Category group (the 7 UAX #44 groups).
+@derive(Copy, Eq, Show)
+pub enum Category {
+    Letter,
+    Mark,
+    Number,
+    Punctuation,
+    Symbol,
+    Separator,
+    Other,
+}
+
+/// General_Category group of the Unicode scalar value `c`; unassigned and out-of-range
+/// code points map to `.Other`.
+pub fn category(c: u32) -> Category {
+    match range_find(CATEGORY_RANGES, c) {
+        .Some(i) => category_from_u8(CATEGORY_VALUES[i]),
+        .None => .Other,
+    }
+}
+
+/// Whether `c` is a Letter (L: Lu, Ll, Lt, Lm, Lo).
+pub fn is_letter(c: u32) -> bool {
+    category(c) == .Letter
+}
+
+/// Whether `c` is a Mark (M: Mn, Mc, Me).
+pub fn is_mark(c: u32) -> bool {
+    category(c) == .Mark
+}
+
+/// Whether `c` is a Number (N: Nd, Nl, No).
+pub fn is_number(c: u32) -> bool {
+    category(c) == .Number
+}
+
+/// Whether `c` is Punctuation (P: Pc, Pd, Ps, Pe, Pi, Pf, Po).
+pub fn is_punctuation(c: u32) -> bool {
+    category(c) == .Punctuation
+}
+
+/// Whether `c` is a Symbol (S: Sm, Sc, Sk, So).
+pub fn is_symbol(c: u32) -> bool {
+    category(c) == .Symbol
+}
+
+/// Whether `c` is a Separator (Z: Zs, Zl, Zp).
+pub fn is_separator(c: u32) -> bool {
+    category(c) == .Separator
+}
+
+/// Whether `c` is in the Other group (C: Cc, Cf, Cs, Co, Cn).
+pub fn is_other(c: u32) -> bool {
+    category(c) == .Other
+}
+
+/// Whether `c` has `Emoji=YES` (`is_emoji_char` in unicode-properties: every EmojiStatus
+/// except `NonEmoji` and `NonEmojiButEmojiComponent`).
+pub fn is_emoji(c: u32) -> bool {
+    match range_find(EMOJI_RANGES, c) {
+        .Some(i) => {
+            let st: u8 = EMOJI_STATUS_VALUES[i]
+            st != 0u8 && st != 1u8
+        }
+        .None => false,
+    }
+}
+
+priv fn category_from_u8(v: u8) -> Category {
+    match v {
+        0u8 => .Letter,
+        1u8 => .Mark,
+        2u8 => .Number,
+        3u8 => .Punctuation,
+        4u8 => .Symbol,
+        5u8 => .Separator,
+        _ => .Other,
+    }
+}

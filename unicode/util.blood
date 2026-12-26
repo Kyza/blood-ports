@@ -1,0 +1,43 @@
+/// Shared helpers for the `unicode` package.
+namespace unicode
+
+/// Binary search over a flat sorted inclusive range table `[lo0, hi0, lo1, hi1, ...]`.
+/// Returns the index of the range containing `c`, or `.None` when `c` is outside every range.
+priv fn range_find(ranges: [u32], c: u32) -> Option<u64> {
+    let lo: u64 = 0
+    let hi: u64 = ranges.len() / 2
+    while lo < hi {
+        let mid: u64 = lo + (hi - lo) / 2
+        let rlo: u32 = ranges[mid * 2]
+        let rhi: u32 = ranges[mid * 2 + 1]
+        if c < rlo {
+            hi = mid
+        } else if c > rhi {
+            lo = mid + 1
+        } else {
+            return .Some(mid)
+        }
+    }
+    .None
+}
+
+/// Code points of `s`, one entry per Unicode scalar value.
+priv fn char_codepoints(s: str) -> Vec<u32> {
+    let cps: Vec<u32> = []
+    for c: u32 in s.chars() {
+        cps.push(c)
+    }
+    cps
+}
+
+/// Byte offset of each Unicode scalar value in `s`.
+priv fn char_starts(s: str) -> Vec<u64> {
+    let starts: Vec<u64> = []
+    let at: u64 = 0
+    while at < s.len() {
+        starts.push(at)
+        let d = s.decode_char(at)
+        at += d.len
+    }
+    starts
+}

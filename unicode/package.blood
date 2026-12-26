@@ -1,0 +1,7 @@
+/// `unicode`: dependency-free ports of the pure-logic Unicode text crates.
+/// Pure Blood (`caps: []`), no FFI.
+Package {
+    name: "unicode"
+    src: "."
+    caps: []
+}
