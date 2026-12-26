@@ -84,10 +84,9 @@ priv enum WordState {
 
 /// Boundary byte offsets for UAX #29 word segmentation of `s`, including `0` and `s.len()`.
 pub fn word_boundaries(s: str) -> Vec<u64> {
-    let cps: Vec<u32> = char_codepoints(s)
-    let starts: Vec<u64> = char_starts(s)
+    let (cps, starts): (Vec<u32>, Vec<u64>) = char_data(s)
     let n: u64 = cps.len()
-    let bounds: Vec<u64> = []
+    let bounds: Vec<u64> = Vec.with_capacity<u64>(n + 1u64)
     bounds.push(0u64)
     if n == 0u64 {
         return bounds
@@ -351,15 +350,14 @@ pub fn word_boundaries(s: str) -> Vec<u64> {
 
 /// Boundary byte offsets for UAX #29 sentence segmentation of `s`, including `0` and `s.len()`.
 pub fn sentence_boundaries(s: str) -> Vec<u64> {
-    let cps: Vec<u32> = char_codepoints(s)
-    let starts: Vec<u64> = char_starts(s)
+    let (cps, starts): (Vec<u32>, Vec<u64>) = char_data(s)
     let n: u64 = cps.len()
-    let bounds: Vec<u64> = []
+    let bounds: Vec<u64> = Vec.with_capacity<u64>(n + 1u64)
     bounds.push(0u64)
     if n == 0u64 {
         return bounds
     }
-    let cats: Vec<u8> = []
+    let cats: Vec<u8> = Vec.with_capacity<u8>(n)
     for c in cps {
         cats.push(sentence_cat_of(c))
     }
