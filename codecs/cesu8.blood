@@ -1,0 +1,172 @@
+// Ported from cesu8 1.1.0 (MIT OR Apache-2.0, Copyright 2012-2014 The Rust Project
+// Developers and Eric Kidd): src/lib.rs (to_cesu8_internal, from_cesu8_internal,
+// decode_from_iter, dec_surrogate, dec_surrogates, enc_surrogate) and src/unicode.rs.
+// The scalar scanning helpers also match simd_cesu8 1.2.1 (MIT OR Apache-2.0)
+// src/implementation/fallback.rs (contains_utf8_4_byte_char_header) and src/internal.rs.
+// simd_cesu8's SIMD/word-at-a-time paths are omitted; this file is the portable scalar path.
+namespace codecs
+
+/// Encodes a UTF-8 string to CESU-8, expanding supplementary characters (U+10000..U+10FFFF)
+/// into two 3-byte surrogate encodings (6 bytes total).
+pub fn to_cesu8(s: str) -> Vec<u8> {
+    let bytes: [u8] = s
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b: u8 = bytes[i]
+        if b < 0x80u8 {
+            out.push(b)
+            i += 1u64
+        } else if b < 0xE0u8 {
+            out.push(b)
+            out.push(bytes[i + 1u64])
+            i += 2u64
+        } else if b < 0xF0u8 {
+            out.push(b)
+            out.push(bytes[i + 1u64])
+            out.push(bytes[i + 2u64])
+            i += 3u64
+        } else {
+            let cp: u32 = ((b & 0x07u8).to_u32() << 18u32)
+                | ((bytes[i + 1u64] & 0x3Fu8).to_u32() << 12u32)
+                | ((bytes[i + 2u64] & 0x3Fu8).to_u32() << 6u32)
+                | (bytes[i + 3u64] & 0x3Fu8).to_u32()
+            let c: u32 = cp - 0x10000u32
+            let hi: u32 = (c >> 10u32) | 0xD800u32
+            let lo: u32 = (c & 0x3FFu32) | 0xDC00u32
+            cesu8_push_surrogate(mut out, hi)
+            cesu8_push_surrogate(mut out, lo)
+            i += 4u64
+        }
+    }
+    out
+}
+
+priv fn cesu8_push_surrogate(mut out: Vec<u8>, s: u32) {
+    out.push((0xE0u32 | ((s & 0xF000u32) >> 12u32)).to_u8())
+    out.push((0x80u32 | ((s & 0x0FC0u32) >> 6u32)).to_u8())
+    out.push((0x80u32 | (s & 0x003Fu32)).to_u8())
+}
+
+/// Width in bytes of a UTF-8 sequence from its first byte, matching cesu8's
+/// `UTF8_CHAR_WIDTH` table (0 for continuation bytes, C0/C1, and F5..FF).
+priv fn cesu8_utf8_char_width(b: u8) -> u8 {
+    if b < 0xC0u8 {
+        0u8
+    } else if b < 0xC2u8 {
+        0u8
+    } else if b < 0xE0u8 {
+        2u8
+    } else if b < 0xF0u8 {
+        3u8
+    } else if b < 0xF5u8 {
+        4u8
+    } else {
+        0u8
+    }
+}
+
+/// Decodes CESU-8 (including 6-byte surrogate pairs) into a UTF-8 Blood `str`.
+///
+/// Like `cesu8::from_cesu8`, input that is already valid UTF-8 is returned directly (this
+/// includes plain UTF-8 4-byte characters); otherwise it is decoded as CESU-8 strictly.
+/// Fails with `Error.Cesu8Invalid` for malformed sequences or unpaired/truncated surrogates.
+pub fn from_cesu8(bytes: [u8]) -> str fails { Error } {
+    // Fast path: valid UTF-8 is accepted as-is, matching cesu8::from_cesu8_internal.
+    let fast: str = std.text.from_utf8_slice(bytes) catch {
+        std.Malformed { .. } => return decode_cesu8_slow(bytes)?
+    }
+    fast
+}
+
+priv fn decode_cesu8_slow(bytes: [u8]) -> str fails { Error } {
+    let out: Vec<u8> = Vec.with_capacity(bytes.len())
+    let n: u64 = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        let first: u8 = bytes[i]
+        i += 1u64
+        if first < 0x80u8 {
+            out.push(first)
+            continue
+        }
+        let w: u8 = cesu8_utf8_char_width(first)
+        if w == 0u8 || i >= n {
+            fail Error.Cesu8Invalid
+        }
+        let second: u8 = bytes[i]
+        i += 1u64
+        if (second & 0xC0u8) != 0x80u8 {
+            fail Error.Cesu8Invalid
+        }
+        if w == 2u8 {
+            out.push(first)
+            out.push(second)
+        } else if w == 3u8 {
+            if i >= n {
+                fail Error.Cesu8Invalid
+            }
+            let third: u8 = bytes[i]
+            i += 1u64
+            if (third & 0xC0u8) != 0x80u8 {
+                fail Error.Cesu8Invalid
+            }
+            let regular: bool = (first == 0xE0u8 && second >= 0xA0u8)
+                || (first >= 0xE1u8 && first <= 0xECu8)
+                || (first == 0xEDu8 && second <= 0x9Fu8)
+                || (first >= 0xEEu8 && first <= 0xEFu8)
+            if regular {
+                out.push(first)
+                out.push(second)
+                out.push(third)
+            } else if first == 0xEDu8 && second >= 0xA0u8 && second <= 0xAFu8 {
+                // High surrogate followed by the 3-byte low surrogate.
+                if i + 3u64 > n {
+                    fail Error.Cesu8Invalid
+                }
+                let fourth: u8 = bytes[i]
+                let fifth: u8 = bytes[i + 1u64]
+                let sixth: u8 = bytes[i + 2u64]
+                i += 3u64
+                if fourth != 0xEDu8 || (fifth & 0xC0u8) != 0x80u8 || fifth < 0xB0u8 {
+                    fail Error.Cesu8Invalid
+                }
+                if (sixth & 0xC0u8) != 0x80u8 {
+                    fail Error.Cesu8Invalid
+                }
+                let s1: u32 = 0xD000u32
+                    | ((second & 0x3Fu8).to_u32() << 6u32)
+                    | (third & 0x3Fu8).to_u32()
+                let s2: u32 = 0xD000u32
+                    | ((fifth & 0x3Fu8).to_u32() << 6u32)
+                    | (sixth & 0x3Fu8).to_u32()
+                let cp: u32 = 0x10000u32 + (((s1 - 0xD800u32) << 10u32) | (s2 - 0xDC00u32))
+                out.push((0xF0u32 | ((cp & 0x1C0000u32) >> 18u32)).to_u8())
+                out.push((0x80u32 | ((cp & 0x03F000u32) >> 12u32)).to_u8())
+                out.push((0x80u32 | ((cp & 0x000FC0u32) >> 6u32)).to_u8())
+                out.push((0x80u32 | (cp & 0x00003Fu32)).to_u8())
+            } else {
+                fail Error.Cesu8Invalid
+            }
+        } else {
+            // 4-byte UTF-8 is not valid CESU-8.
+            fail Error.Cesu8Invalid
+        }
+    }
+
+    let text: str = std.text.from_utf8_slice(out) catch {
+        std.Malformed { .. } => fail Error.Cesu8Invalid
+    }
+    text
+}
+
+/// Returns true if the UTF-8 bytes contain a 4-byte character header (simd_cesu8 fallback).
+pub fn cesu8_needs_encoded(s: str) -> bool {
+    let bytes: [u8] = s
+    for i in 0..bytes.len() {
+        if (bytes[i] & 0xF8u8) == 0xF0u8 {
+            return true
+        }
+    }
+    false
+}

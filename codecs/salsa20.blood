@@ -1,0 +1,157 @@
+// Ported from salsa20 0.11.0 (MIT OR Apache-2.0):
+// src/lib.rs (SalsaCore: state words, CONSTANTS, counter state[8..10]),
+// src/backends/soft.rs (quarter_round, run_rounds) and src/xsalsa.rs (hsalsa, XSalsaCore).
+// Salsa20/20 and XSalsa20 only; the RustCrypto SIMD/backend dispatch is omitted.
+namespace codecs
+
+const SALSA_C0: u32 = 0x61707865u32
+const SALSA_C1_32: u32 = 0x3320646eu32
+const SALSA_C2_32: u32 = 0x79622d32u32
+const SALSA_C3: u32 = 0x6b206574u32
+const SALSA_C1_16: u32 = 0x3120646eu32
+const SALSA_C2_16: u32 = 0x79622d36u32
+
+/// One Salsa20 quarter round on the 16-word state.
+@overflow(wrap)
+priv fn salsa_quarter_round(a: u64, b: u64, c: u64, d: u64, mut state: [u32; 16]) {
+    state[b] ^= (state[a] + state[d]).rotate_left(7u32)
+    state[c] ^= (state[b] + state[a]).rotate_left(9u32)
+    state[d] ^= (state[c] + state[b]).rotate_left(13u32)
+    state[a] ^= (state[d] + state[c]).rotate_left(18u32)
+}
+
+/// Runs the 20 Salsa20 rounds (10 column rounds + 10 diagonal rounds), no feed-forward.
+priv fn salsa_rounds(state: [u32; 16]) -> [u32; 16] {
+    let res: [u32; 16] = [0u32; 16]
+    for i in 0..16u64 {
+        res[i] = state[i]
+    }
+    for _ in 0..10u64 {
+        salsa_quarter_round(0u64, 4u64, 8u64, 12u64, mut res)
+        salsa_quarter_round(5u64, 9u64, 13u64, 1u64, mut res)
+        salsa_quarter_round(10u64, 14u64, 2u64, 6u64, mut res)
+        salsa_quarter_round(15u64, 3u64, 7u64, 11u64, mut res)
+
+        salsa_quarter_round(0u64, 1u64, 2u64, 3u64, mut res)
+        salsa_quarter_round(5u64, 6u64, 7u64, 4u64, mut res)
+        salsa_quarter_round(10u64, 11u64, 8u64, 9u64, mut res)
+        salsa_quarter_round(15u64, 12u64, 13u64, 14u64, mut res)
+    }
+    res
+}
+
+/// Builds the 16-word Salsa20 input state for both 16-byte and 32-byte keys.
+priv fn salsa_state(key: [u8], nonce: [u8], counter: u64) -> [u32; 16] {
+    let state: [u32; 16] = [0u32; 16]
+    let c1: u32 = if key.len() == 16u64 { SALSA_C1_16 } else { SALSA_C1_32 }
+    let c2: u32 = if key.len() == 16u64 { SALSA_C2_16 } else { SALSA_C2_32 }
+    state[0] = SALSA_C0
+    for i in 0..4u64 {
+        state[1u64 + i] = std.bytes.load_u32_le(key, i * 4u64)
+    }
+    state[5] = c1
+    for i in 0..2u64 {
+        state[6u64 + i] = std.bytes.load_u32_le(nonce, i * 4u64)
+    }
+    state[8] = (counter & 0xFFFF_FFFFu64).to_u32()
+    state[9] = ((counter >> 32u64) & 0xFFFF_FFFFu64).to_u32()
+    state[10] = c2
+    let key_base: u64 = if key.len() == 16u64 { 0u64 } else { 16u64 }
+    for i in 0..4u64 {
+        state[11u64 + i] = std.bytes.load_u32_le(key, key_base + i * 4u64)
+    }
+    state[15] = SALSA_C3
+    state
+}
+
+/// Generates one 64-byte Salsa20/20 keystream block.
+/// Key must be 16 or 32 bytes and nonce must be 8 bytes.
+@overflow(wrap)
+pub fn salsa20_block(key: [u8], nonce: [u8], counter: u64) -> [u8; 64] fails { Error } {
+    if key.len() != 16u64 && key.len() != 32u64 {
+        fail Error.Salsa20InvalidKeyLength
+    }
+    if nonce.len() != 8u64 {
+        fail Error.Salsa20InvalidNonceLength
+    }
+    let state: [u32; 16] = salsa_state(key, nonce, counter)
+    let res: [u32; 16] = salsa_rounds(state)
+    let out: [u8; 64] = [0u8; 64]
+    for i in 0..16u64 {
+        let v: u32 = res[i] + state[i]
+        let p: u64 = i * 4u64
+        out[p] = v.to_u8()
+        out[p + 1u64] = (v >> 8u32).to_u8()
+        out[p + 2u64] = (v >> 16u32).to_u8()
+        out[p + 3u64] = (v >> 24u32).to_u8()
+    }
+    out
+}
+
+/// XORs `data` with the Salsa20/20 keystream starting at counter 0.
+/// Key must be 16 or 32 bytes and nonce must be 8 bytes.
+pub fn salsa20_xor(key: [u8], nonce: [u8], data: [u8]) -> Vec<u8> fails { Error } {
+    if key.len() != 16u64 && key.len() != 32u64 {
+        fail Error.Salsa20InvalidKeyLength
+    }
+    if nonce.len() != 8u64 {
+        fail Error.Salsa20InvalidNonceLength
+    }
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    let i: u64 = 0
+    let counter: u64 = 0
+    while i < data.len() {
+        let block: [u8; 64] = salsa20_block(key, nonce, counter)?
+        let take: u64 = if data.len() - i < 64u64 { data.len() - i } else { 64u64 }
+        for j in 0..take {
+            out.push(data[i + j] ^ block[j])
+        }
+        i += 64u64
+        counter += 1u64
+    }
+    out
+}
+
+/// HSalsa20 subkey derivation from a 32-byte key and 16-byte input.
+priv fn hsalsa20(key: [u8], input: [u8]) -> [u8; 32] {
+    let state: [u32; 16] = [0u32; 16]
+    state[0] = SALSA_C0
+    for i in 0..4u64 {
+        state[1u64 + i] = std.bytes.load_u32_le(key, i * 4u64)
+    }
+    state[5] = SALSA_C1_32
+    for i in 0..4u64 {
+        state[6u64 + i] = std.bytes.load_u32_le(input, i * 4u64)
+    }
+    state[10] = SALSA_C2_32
+    for i in 0..4u64 {
+        state[11u64 + i] = std.bytes.load_u32_le(key, 16u64 + i * 4u64)
+    }
+    state[15] = SALSA_C3
+
+    let res: [u32; 16] = salsa_rounds(state)
+    let idx: [u64; 8] = [0u64, 5u64, 10u64, 15u64, 6u64, 7u64, 8u64, 9u64]
+    let out: [u8; 32] = [0u8; 32]
+    for i in 0..8u64 {
+        let v: u32 = res[idx[i]]
+        let p: u64 = i * 4u64
+        out[p] = v.to_u8()
+        out[p + 1u64] = (v >> 8u32).to_u8()
+        out[p + 2u64] = (v >> 16u32).to_u8()
+        out[p + 3u64] = (v >> 24u32).to_u8()
+    }
+    out
+}
+
+/// XORs `data` with the XSalsa20/20 keystream (32-byte key, 24-byte nonce).
+pub fn xsalsa20_xor(key: [u8], nonce: [u8], data: [u8]) -> Vec<u8> fails { Error } {
+    if key.len() != 32u64 {
+        fail Error.Salsa20InvalidKeyLength
+    }
+    if nonce.len() != 24u64 {
+        fail Error.Salsa20InvalidNonceLength
+    }
+    let subkey: [u8; 32] = hsalsa20(key, nonce[0..16u64])
+    let subnonce: [u8] = nonce[16u64..24u64]
+    salsa20_xor(subkey, subnonce, data)?
+}

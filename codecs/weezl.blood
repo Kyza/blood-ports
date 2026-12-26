@@ -1,0 +1,225 @@
+// Ported from weezl 0.2.1 (MIT OR Apache-2.0):
+// src/encode.rs (LsbBuffer / EncodeState / Tree) and src/decode.rs (LsbBuffer / Table / DecodeState).
+// GIF-style LZW: LSB-first packing, clear code = 1 << min_code_size, end code = clear + 1,
+// code widths grow from min_code_size + 1 up to 12 bits, and the dictionary resets at 4096 entries.
+// The crate's flat names `encode` / `decode` are prefixed with `lzw_` because Blood has one
+// flat namespace per package and cobs also exports `encode` / `decode`.
+namespace codecs
+
+const LZW_MAX_CODESIZE: u32 = 12
+const LZW_MAX_ENTRIES: u32 = 4096
+
+priv struct LzwWriter {
+    bitbuf: u64
+    nbits: u32
+    out: Vec<u8>
+}
+
+priv fn LzwWriter.new() -> LzwWriter {
+    LzwWriter { bitbuf: 0u64, nbits: 0u32, out: Vec.new() }
+}
+
+/// Writes `code` at `size` bits, least-significant bit first, flushing whole bytes.
+priv fn LzwWriter.write(mut w: LzwWriter, code: u32, size: u32) {
+    w.bitbuf |= code.to_u64() << w.nbits
+    w.nbits += size
+    while w.nbits >= 8u32 {
+        w.out.push((w.bitbuf & 0xFFu64).to_u8())
+        w.bitbuf >>= 8u32
+        w.nbits -= 8u32
+    }
+}
+
+/// Flushes the final partial byte, zero-padded to a byte boundary.
+priv fn LzwWriter.finish(move w: LzwWriter) -> Vec<u8> {
+    if w.nbits > 0u32 {
+        w.out.push((w.bitbuf & 0xFFu64).to_u8())
+    }
+    w.out
+}
+
+priv fn lzw_max_code(size: u32) -> u32 {
+    (1u32 << size) - 1u32
+}
+
+/// Encodes `data` as GIF/TIFF-style LZW with LSB-first code packing.
+/// Every byte of `data` must fit in the `min_code_size`-bit alphabet (true for all bytes when
+/// `min_code_size >= 8`); invalid alphabet bytes trap via `assert`.
+pub fn lzw_encode(data: [u8], min_code_size: u32) -> Vec<u8> {
+    assert min_code_size <= LZW_MAX_CODESIZE
+    let clear_code: u32 = 1u32 << min_code_size
+    let end_code: u32 = clear_code + 1u32
+    let code_size: u32 = min_code_size + 1u32
+    if clear_code >= lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+        code_size += 1u32
+    }
+    let dict: Map<u64, u32> = Map.new()
+    let next_code: u32 = clear_code + 2u32
+    let w: LzwWriter = LzwWriter.new()
+    w.write(clear_code, code_size)
+    let current: u32 = clear_code
+
+    for i in 0..data.len() {
+        let byte: u32 = data[i].to_u32()
+        assert byte < clear_code
+        if current == clear_code {
+            current = byte
+        } else {
+            let key: u64 = (current.to_u64() << 8u64) | byte.to_u64()
+            let found: Option<u32> = dict.lookup(key)
+            if found is .Some(code) {
+                current = code
+            } else {
+                w.write(current, code_size)
+                dict.insert(key, next_code)
+                next_code += 1u32
+                if next_code > lzw_max_code(code_size) + 1u32 && code_size < LZW_MAX_CODESIZE {
+                    code_size += 1u32
+                }
+                if next_code > LZW_MAX_ENTRIES {
+                    w.write(clear_code, code_size)
+                    dict.clear()
+                    next_code = clear_code + 2u32
+                    code_size = min_code_size + 1u32
+                }
+                current = byte
+            }
+        }
+    }
+
+    if current != clear_code {
+        w.write(current, code_size)
+        if next_code > lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+            code_size += 1u32
+        }
+    }
+    w.write(end_code, code_size)
+    w.finish()
+}
+
+/// Appends the word for `code` to `out` by walking the prefix chain.
+priv fn lzw_append_word(
+    mut out: Vec<u8>,
+    code: u32,
+    prefix: [u16],
+    suffix: [u8],
+    lengths: [u16],
+) {
+    let n: u64 = lengths[code].to_u64()
+    let tmp: Vec<u8> = Vec.with_capacity(n)
+    let c: u32 = code
+    for _ in 0..n {
+        tmp.push(suffix[c])
+        c = prefix[c].to_u32()
+    }
+    tmp.reverse()
+    for b in tmp {
+        out.push(b)
+    }
+}
+
+/// Reads one LSB-first code of `size` bits at bit offset `bit_pos`.
+priv fn lzw_read_code(data: [u8], bit_pos: u64, size: u32) -> (u32, u64) fails { Error } {
+    let total_bits: u64 = data.len() * 8u64
+    let pos: u64 = bit_pos
+    let code: u32 = 0u32
+    for k in 0..size {
+        if pos >= total_bits {
+            fail Error.LzwInvalidCode
+        }
+        let raw: u32 = data[pos / 8u64].to_u32()
+        let bit: u32 = (raw >> (pos % 8u64).to_u32()) & 1u32
+        code |= bit << k
+        pos += 1u64
+    }
+    (code, pos)
+}
+
+/// Decodes one complete GIF/TIFF-style LZW stream (clear code, data, end code).
+/// Fails with `Error.LzwInvalidCode` on an invalid code or a stream without an end code.
+pub fn lzw_decode(data: [u8], min_code_size: u32) -> Vec<u8> fails { Error } {
+    if min_code_size > LZW_MAX_CODESIZE {
+        fail Error.LzwInvalidCodeSize
+    }
+    let clear_code: u32 = 1u32 << min_code_size
+    let end_code: u32 = clear_code + 1u32
+    let code_size: u32 = min_code_size + 1u32
+    if end_code > lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+        code_size += 1u32
+    }
+
+    // 4096-entry dictionary: each code stores a prefix code, trailing byte, length and first byte.
+    let prefix: [u16; 4096] = [0u16; 4096]
+    let suffix: [u8; 4096] = [0u8; 4096]
+    let lengths: [u16; 4096] = [0u16; 4096]
+    let first: [u8; 4096] = [0u8; 4096]
+    for i in 0..256u32 {
+        suffix[i] = i.to_u8()
+        lengths[i] = 1u16
+        first[i] = i.to_u8()
+    }
+
+    let out: Vec<u8> = Vec.new()
+    let next_code: u32 = clear_code + 2u32
+    let prev_code: u32 = 0u32
+    let have_prev: bool = false
+    let bit_pos: u64 = 0u64
+
+    loop {
+        let pair: (u32, u64) = lzw_read_code(data, bit_pos, code_size)?
+        let code: u32 = pair.0
+        bit_pos = pair.1
+
+        if code == clear_code {
+            code_size = min_code_size + 1u32
+            if end_code > lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+                code_size += 1u32
+            }
+            next_code = clear_code + 2u32
+            have_prev = false
+            continue
+        }
+        if code == end_code {
+            break
+        }
+        if code > next_code {
+            fail Error.LzwInvalidCode
+        }
+
+        if !have_prev {
+            if code >= clear_code {
+                fail Error.LzwInvalidCode
+            }
+            out.push(code.to_u8())
+            prev_code = code
+            have_prev = true
+            if next_code > lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+                code_size += 1u32
+            }
+            continue
+        }
+
+        let first_byte: u8 = 0u8
+        if code == next_code {
+            first_byte = first[prev_code]
+            lzw_append_word(mut out, prev_code, prefix, suffix, lengths)
+            out.push(first_byte)
+        } else {
+            first_byte = first[code]
+            lzw_append_word(mut out, code, prefix, suffix, lengths)
+        }
+
+        if next_code < LZW_MAX_ENTRIES {
+            prefix[next_code] = prev_code.to_u16()
+            suffix[next_code] = first_byte
+            lengths[next_code] = lengths[prev_code] + 1u16
+            first[next_code] = first[prev_code]
+            if next_code >= lzw_max_code(code_size) && code_size < LZW_MAX_CODESIZE {
+                code_size += 1u32
+            }
+            next_code += 1u32
+        }
+        prev_code = code
+    }
+    out
+}

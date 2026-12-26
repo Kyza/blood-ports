@@ -1,0 +1,172 @@
+// Ported from half 2.7.1 (MIT OR Apache-2.0):
+// src/binary16.rs (f16::from_f32, to_f32, is_nan, is_infinite, is_sign_negative),
+// src/binary16/arch.rs (f32_to_f16_fallback, f16_to_f32_fallback, nearest-even rounding),
+// src/bfloat.rs (bf16 flags) and src/bfloat/convert.rs (f32_to_bf16, bf16_to_f32).
+// Hardware f16c/fp16/SIMD intrinsics are omitted; the portable scalar fallback is used.
+namespace codecs
+
+/// IEEE 754 binary16 ("half") value stored as raw bits.
+@derive(Copy, Eq)
+pub struct Half {
+    pub bits: u16
+}
+
+/// BFloat16 value stored as raw bits (truncated f32 with round-to-nearest-even).
+@derive(Copy, Eq)
+pub struct Bfloat16 {
+    pub bits: u16
+}
+
+/// Constructs a half from raw bits.
+pub fn Half.from_bits(bits: u16) -> Half {
+    Half { bits }
+}
+
+/// Returns the raw 16-bit representation.
+pub fn Half.bits(h: Half) -> u16 {
+    h.bits
+}
+
+/// Returns true if the value is NaN (`(bits & 0x7FFF) > 0x7C00`).
+pub fn Half.is_nan(h: Half) -> bool {
+    (h.bits & 0x7FFFu16) > 0x7C00u16
+}
+
+/// Returns true if the value is +-infinity (`(bits & 0x7FFF) == 0x7C00`).
+pub fn Half.is_infinite(h: Half) -> bool {
+    (h.bits & 0x7FFFu16) == 0x7C00u16
+}
+
+/// Returns true if the sign bit is set (including for -0.0 and negative NaN).
+pub fn Half.is_sign_negative(h: Half) -> bool {
+    (h.bits & 0x8000u16) != 0u16
+}
+
+/// Converts an f32 to a half using nearest-even rounding, matching
+/// `half::f16::from_f32`'s software fallback (`f32_to_f16_fallback`).
+@overflow(wrap)
+pub fn Half.from_f32(value: f32) -> Half {
+    let x: u32 = value.to_bits()
+    let sign: u32 = x & 0x8000_0000u32
+    let exp: u32 = x & 0x7F80_0000u32
+    let man: u32 = x & 0x007F_FFFFu32
+
+    if exp == 0x7F80_0000u32 {
+        let nan_bit: u32 = if man == 0u32 { 0u32 } else { 0x0200u32 }
+        return Half.from_bits(((sign >> 16u32) | 0x7C00u32 | nan_bit | (man >> 13u32)).to_u16())
+    }
+
+    let half_sign: u32 = sign >> 16u32
+    let unbiased_exp: i32 = (exp >> 23u32).to_i32() - 127
+    let half_exp: i32 = unbiased_exp + 15
+
+    if half_exp >= 31 {
+        return Half.from_bits((half_sign | 0x7C00u32).to_u16())
+    }
+
+    if half_exp <= 0 {
+        if 14 - half_exp > 24 {
+            return Half.from_bits(half_sign.to_u16())
+        }
+        let man2: u32 = man | 0x0080_0000u32
+        let half_man: u32 = man2 >> (14 - half_exp).to_u32()
+        let round_bit: u32 = 1u32 << (13 - half_exp).to_u32()
+        if (man2 & round_bit) != 0u32 && (man2 & (3u32 * round_bit - 1u32)) != 0u32 {
+            return Half.from_bits((half_sign | half_man + 1u32).to_u16())
+        }
+        return Half.from_bits((half_sign | half_man).to_u16())
+    }
+
+    let shifted_exp: u32 = half_exp.to_u32() << 10u32
+    let half_man: u32 = man >> 13u32
+    let round_bit: u32 = 0x0000_1000u32
+    if (man & round_bit) != 0u32 && (man & (3u32 * round_bit - 1u32)) != 0u32 {
+        return Half.from_bits(((half_sign | shifted_exp | half_man) + 1u32).to_u16())
+    }
+    Half.from_bits((half_sign | shifted_exp | half_man).to_u16())
+}
+
+/// Converts a half to an f32 exactly, matching `half::f16::to_f32`'s software fallback
+/// (`f16_to_f32_fallback`).
+@overflow(wrap)
+pub fn Half.to_f32(h: Half) -> f32 {
+    let i: u16 = h.bits
+    if (i & 0x7FFFu16) == 0u16 {
+        return std.f32.from_bits(i.to_u32() << 16u32)
+    }
+    let half_sign: u32 = (i & 0x8000u16).to_u32()
+    let half_exp: u32 = (i & 0x7C00u16).to_u32()
+    let half_man: u32 = (i & 0x03FFu16).to_u32()
+
+    if half_exp == 0x7C00u32 {
+        if half_man == 0u32 {
+            return std.f32.from_bits((half_sign << 16u32) | 0x7F80_0000u32)
+        }
+        return std.f32.from_bits((half_sign << 16u32) | 0x7FC0_0000u32 | (half_man << 13u32))
+    }
+
+    let sign: u32 = half_sign << 16u32
+    let unbiased_exp: i32 = (half_exp >> 10u32).to_i32() - 15
+
+    if half_exp == 0u32 {
+        let leading: u32 = half_man.to_u16().leading_zeros().to_u32()
+        let e: u32 = leading - 6u32
+        let exp: u32 = (127u32 - 15u32 - e) << 23u32
+        let man: u32 = (half_man << (14u32 + e)) & 0x007F_FFFFu32
+        return std.f32.from_bits(sign | exp | man)
+    }
+
+    let exp: u32 = (unbiased_exp + 127).to_u32() << 23u32
+    let man: u32 = (half_man & 0x03FFu32) << 13u32
+    std.f32.from_bits(sign | exp | man)
+}
+
+/// Constructs a bfloat16 from raw bits.
+pub fn Bfloat16.from_bits(bits: u16) -> Bfloat16 {
+    Bfloat16 { bits }
+}
+
+/// Returns the raw 16-bit representation.
+pub fn Bfloat16.bits(b: Bfloat16) -> u16 {
+    b.bits
+}
+
+/// Returns true if the value is NaN (`(bits & 0x7FFF) > 0x7F80`).
+pub fn Bfloat16.is_nan(b: Bfloat16) -> bool {
+    (b.bits & 0x7FFFu16) > 0x7F80u16
+}
+
+/// Returns true if the value is +-infinity (`(bits & 0x7FFF) == 0x7F80`).
+pub fn Bfloat16.is_infinite(b: Bfloat16) -> bool {
+    (b.bits & 0x7FFFu16) == 0x7F80u16
+}
+
+/// Returns true if the sign bit is set.
+pub fn Bfloat16.is_sign_negative(b: Bfloat16) -> bool {
+    (b.bits & 0x8000u16) != 0u16
+}
+
+/// Converts an f32 to bfloat16 with round-to-nearest-even, matching
+/// `half::bf16::from_f32` (`f32_to_bf16` in src/bfloat/convert.rs).
+@overflow(wrap)
+pub fn Bfloat16.from_f32(value: f32) -> Bfloat16 {
+    let x: u32 = value.to_bits()
+    if (x & 0x7FFF_FFFFu32) > 0x7F80_0000u32 {
+        return Bfloat16.from_bits(((x >> 16u32) | 0x0040u32).to_u16())
+    }
+    let round_bit: u32 = 0x0000_8000u32
+    if (x & round_bit) != 0u32 && (x & (3u32 * round_bit - 1u32)) != 0u32 {
+        return Bfloat16.from_bits(((x >> 16u32) + 1u32).to_u16())
+    }
+    Bfloat16.from_bits((x >> 16u32).to_u16())
+}
+
+/// Converts a bfloat16 to f32, matching `half::bf16::to_f32` (`bf16_to_f32`).
+@overflow(wrap)
+pub fn Bfloat16.to_f32(b: Bfloat16) -> f32 {
+    let i: u16 = b.bits
+    if (i & 0x7FFFu16) > 0x7F80u16 {
+        return std.f32.from_bits((i.to_u32() | 0x0040u32) << 16u32)
+    }
+    std.f32.from_bits(i.to_u32() << 16u32)
+}
