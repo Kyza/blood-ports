@@ -60,7 +60,11 @@ priv struct BorderStyle {
 }
 
 priv fn border_line(widths: Vec<u64>, style: BorderStyle) -> str {
-    let out: str = ""
+    let total: u64 = 3u64 + widths.len() * 2u64 + (widths.len() - 1u64)
+    for c in 0..widths.len() {
+        total += widths[c]
+    }
+    let out: str = std.text.with_capacity(total)
     out.push(style.left)
     for c in 0..widths.len() {
         if c > 0u64 {
@@ -73,16 +77,16 @@ priv fn border_line(widths: Vec<u64>, style: BorderStyle) -> str {
 }
 
 priv fn wrap_cell(cell: str, width: u64) -> Vec<str> {
-    let out: Vec<str> = []
     let parts: Vec<str> = cell.split("\n")
-    for p in parts {
+    let out: Vec<str> = Vec.with_capacity<str>(parts.len())
+    for p in move parts {
         if std.text.str_width(p) > width {
             let wrapped: Vec<str> = wrap(p, width)
             for w in move wrapped {
                 out.push(w)
             }
         } else {
-            out.push(p.clone())
+            out.push(p)
         }
     }
     out
@@ -90,22 +94,22 @@ priv fn wrap_cell(cell: str, width: u64) -> Vec<str> {
 
 priv fn render_row_lines(cells: Vec<str>, widths: Vec<u64>) -> Vec<str> {
     let ncols: u64 = widths.len()
-    let matrix: Vec<Vec<str>> = []
+    let matrix: Vec<Vec<str>> = Vec.with_capacity<Vec<str>>(ncols)
     let height: u64 = 1u64
     for c in 0..ncols {
-        let cell: str = if c < cells.len() { cells[c].clone() } else { "" }
+        let cell: str = if c < cells.len() { cells[c] } else { "" }
         let lines: Vec<str> = wrap_cell(cell, widths[c])
         if lines.len() > height {
             height = lines.len()
         }
         matrix.push(lines)
     }
-    let out: Vec<str> = []
+    let out: Vec<str> = Vec.with_capacity<str>(height)
     for l in 0..height {
         let line: str = "|"
         for c in 0..ncols {
             line.push(" ")
-            let cell_line: str = if l < matrix[c].len() { matrix[c][l].clone() } else { "" }
+            let cell_line: str = if l < matrix[c].len() { matrix[c][l] } else { "" }
             let w: u64 = std.text.str_width(cell_line)
             line.push(cell_line)
             if widths[c] > w {
@@ -167,7 +171,7 @@ pub fn Table.render(t: Table) -> str {
             total -= 1u64
         }
     }
-    let lines: Vec<str> = []
+    let lines: Vec<str> = Vec.with_capacity<str>(t.body.len() + 4u64)
     lines.push(border_line(widths, BorderStyle { fill: "-", left: "+", mid: "+", right: "+" }))
     if t.has_head {
         let hl: Vec<str> = render_row_lines(t.head, widths)
@@ -186,12 +190,19 @@ pub fn Table.render(t: Table) -> str {
         }
     }
     lines.push(border_line(widths, BorderStyle { fill: "-", left: "+", mid: "+", right: "+" }))
-    let out: str = ""
+    let total: u64 = 0u64
+    for i in 0..lines.len() {
+        total += lines[i].len()
+        if i > 0u64 {
+            total += 1u64
+        }
+    }
+    let out: str = std.text.with_capacity(total)
     for i in 0..lines.len() {
         if i > 0u64 {
             out.push("\n")
         }
-        out.push(lines[i].clone())
+        out.push(lines[i])
     }
     out
 }

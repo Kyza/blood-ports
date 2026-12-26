@@ -11,80 +11,21 @@ priv struct TextWord {
     ws: str
 }
 
-priv fn make_word(chunk: str) -> TextWord {
-    let n: u64 = chunk.len()
-    let end: u64 = n
-    while end > 0u64 && chunk.byte(end - 1u64) == ' ' {
-        end -= 1u64
+/// Appends the pieces of `text` split to fit `max_width`; `ws` attaches to the last piece.
+priv fn push_fit(mut out: Vec<TextWord>, move text: str, move ws: str, max_width: u64) {
+    if std.text.str_width(text) <= max_width {
+        out.push(TextWord { text: text, ws: ws })
+        return
     }
-    TextWord { text: chunk[..end].clone(), ws: chunk[end..n].clone() }
-}
-
-/// Splits a line into words on runs of ASCII spaces; trailing spaces attach to the
-/// preceding word, and leading spaces become a whitespace-only word.
-priv fn find_text_words(line: str) -> Vec<TextWord> {
-    let words: Vec<TextWord> = []
-    let n: u64 = line.len()
-    let start: u64 = 0u64
-    let in_ws: bool = false
-    let i: u64 = 0u64
-    while i < n {
-        let ch: u8 = line.byte(i)
-        if in_ws && ch != ' ' {
-            words.push(make_word(line[start..i].clone()))
-            start = i
-            in_ws = false
-        }
-        in_ws = ch == ' '
-        i += 1u64
-    }
-    if start < n {
-        words.push(make_word(line[start..n].clone()))
-    }
-    words
-}
-
-/// HyphenSplitter: splits a word after each hyphen surrounded by alphanumerics.
-priv fn split_hyphens(move words: Vec<TextWord>) -> Vec<TextWord> {
-    let out: Vec<TextWord> = []
-    for w in move words {
-        let s: str = w.text.clone()
-        let n: u64 = s.len()
-        let prev: u64 = 0u64
-        let i: u64 = 0u64
-        while i < n {
-            if s.byte(i) == '-' && i > 0u64 && i + 1u64 < n {
-                let pstart: u64 = std.text.char_start_before(s, i)
-                let dp: std.text.Decoded = std.text.decode_char(s, pstart)
-                let dn: std.text.Decoded = std.text.decode_char(s, i + 1u64)
-                if std.text.is_alphanumeric(dp.c) && std.text.is_alphanumeric(dn.c) {
-                    out.push(TextWord { text: s[prev..i + 1u64].clone(), ws: "" })
-                    prev = i + 1u64
-                }
-            }
-            i += 1u64
-        }
-        if prev == 0u64 {
-            out.push(w)
-        } else {
-            out.push(TextWord { text: s[prev..n].clone(), ws: w.ws.clone() })
-        }
-    }
-    out
-}
-
-priv fn break_apart(w: TextWord, width: u64) -> Vec<TextWord> {
-    let out: Vec<TextWord> = []
-    let s: str = w.text.clone()
-    let n: u64 = s.len()
+    let n: u64 = text.len()
     let byte_i: u64 = 0u64
     let offset: u64 = 0u64
     let cur_w: u64 = 0u64
     while byte_i < n {
-        let d: std.text.Decoded = std.text.decode_char(s, byte_i)
+        let d: std.text.Decoded = std.text.decode_char(text, byte_i)
         let ch_w: u64 = std.text.char_width(d.c)
-        if cur_w > 0u64 && cur_w + ch_w > width {
-            out.push(TextWord { text: s[offset..byte_i].clone(), ws: "" })
+        if cur_w > 0u64 && cur_w + ch_w > max_width {
+            out.push(TextWord { text: text[offset..byte_i].clone(), ws: "" })
             offset = byte_i
             cur_w = ch_w
         } else {
@@ -93,26 +34,63 @@ priv fn break_apart(w: TextWord, width: u64) -> Vec<TextWord> {
         byte_i += d.len
     }
     if offset < n {
-        out.push(TextWord { text: s[offset..n].clone(), ws: w.ws.clone() })
+        out.push(TextWord { text: text[offset..n].clone(), ws: ws })
     }
-    out
 }
 
-/// Breaks words wider than `max_width` into pieces that fit.
-priv fn break_text_words(move words: Vec<TextWord>, max_width: u64) -> Vec<TextWord> {
-    let out: Vec<TextWord> = []
-    for w in move words {
-        let ww: u64 = std.text.str_width(w.text)
-        if ww > max_width {
-            let pieces: Vec<TextWord> = break_apart(w, max_width)
-            for p in move pieces {
-                out.push(p)
-            }
-        } else {
-            out.push(w)
-        }
+/// Appends one word chunk (trailing spaces are its whitespace), splitting it after each
+/// internal alphanumeric hyphen and breaking it apart when wider than `max_width`.
+priv fn push_chunk(mut out: Vec<TextWord>, chunk: str, max_width: u64) {
+    let n: u64 = chunk.len()
+    let end: u64 = n
+    while end > 0u64 && chunk.byte(end - 1u64) == ' ' {
+        end -= 1u64
     }
-    out
+    let ws: str = chunk[end..n].clone()
+    let prev: u64 = 0u64
+    let i: u64 = 0u64
+    while i < end {
+        if chunk.byte(i) == '-' && i > 0u64 && i + 1u64 < end {
+            let pstart: u64 = std.text.char_start_before(chunk, i)
+            let dp: std.text.Decoded = std.text.decode_char(chunk, pstart)
+            let dn: std.text.Decoded = std.text.decode_char(chunk, i + 1u64)
+            if std.text.is_alphanumeric(dp.c) && std.text.is_alphanumeric(dn.c) {
+                push_fit(mut out, chunk[prev..i + 1u64].clone(), "", max_width)
+                prev = i + 1u64
+            }
+        }
+        i += 1u64
+    }
+    push_fit(mut out, chunk[prev..end].clone(), ws, max_width)
+}
+
+/// Splits a line into words on runs of ASCII spaces (trailing spaces attach to the
+/// preceding word, leading spaces become a whitespace-only word), splits each word after
+/// internal hyphens, and breaks words wider than `max_width` into pieces that fit.
+priv fn build_words(line: str, max_width: u64) -> Vec<TextWord> {
+    let n: u64 = line.len()
+    if n == 0u64 {
+        let empty: Vec<TextWord> = []
+        return empty
+    }
+    let words: Vec<TextWord> = Vec.with_capacity<TextWord>(line.len() / 4u64 + 2u64)
+    let start: u64 = 0u64
+    let in_ws: bool = false
+    let i: u64 = 0u64
+    while i < n {
+        let ch: u8 = line.byte(i)
+        if in_ws && ch != ' ' {
+            push_chunk(mut words, line[start..i], max_width)
+            start = i
+            in_ws = false
+        }
+        in_ws = ch == ' '
+        i += 1u64
+    }
+    if start < n {
+        push_chunk(mut words, line[start..n], max_width)
+    }
+    words
 }
 
 priv fn render_text_line(words: Vec<TextWord>, start: u64, end: u64) -> str {
@@ -121,9 +99,9 @@ priv fn render_text_line(words: Vec<TextWord>, start: u64, end: u64) -> str {
         return out
     }
     for k in start..end {
-        out.push(words[k].text.clone())
+        out.push(words[k].text)
         if k + 1u64 < end {
-            out.push(words[k].ws.clone())
+            out.push(words[k].ws)
         }
     }
     out
@@ -166,10 +144,8 @@ priv fn wrap_single_line(line: str, width: u64, mut lines: Vec<str>) {
         lines.push(trim_end_spaces(line))
         return
     }
-    let words: Vec<TextWord> = find_text_words(line)
-    let split: Vec<TextWord> = split_hyphens(move words)
-    let broken: Vec<TextWord> = break_text_words(move split, width)
-    let rendered: Vec<str> = first_fit_lines(broken, width)
+    let words: Vec<TextWord> = build_words(line, width)
+    let rendered: Vec<str> = first_fit_lines(words, width)
     for l in move rendered {
         lines.push(l)
     }
@@ -190,12 +166,19 @@ pub fn wrap(text: str, width: u64) -> Vec<str> {
 /// Wraps `text` at `width` columns and joins the lines with `\n`.
 pub fn fill(text: str, width: u64) -> str {
     let lines: Vec<str> = wrap(text, width)
-    let out: str = ""
+    let total: u64 = 0u64
+    for i in 0..lines.len() {
+        total += lines[i].len()
+        if i > 0u64 {
+            total += 1u64
+        }
+    }
+    let out: str = std.text.with_capacity(total)
     for i in 0..lines.len() {
         if i > 0u64 {
             out.push("\n")
         }
-        out.push(lines[i].clone())
+        out.push(lines[i])
     }
     out
 }
@@ -215,7 +198,7 @@ pub fn indent(text: str, prefix: str) -> str {
         if idx > 0u64 {
             result.push("\n")
         }
-        let line: str = parts[idx].clone()
+        let line: str = parts[idx]
         if line.trim().is_empty() {
             result.push(trimmed_prefix)
         } else {

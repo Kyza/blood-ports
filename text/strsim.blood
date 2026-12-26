@@ -26,7 +26,7 @@ pub fn levenshtein(a: str, b: str) -> u64 {
     let ca: Vec<u32> = chars_of(a)
     let cb: Vec<u32> = chars_of(b)
     let b_len: u64 = cb.len()
-    let cache: Vec<u64> = []
+    let cache: Vec<u64> = Vec.with_capacity<u64>(b_len)
     for j in 1..b_len + 1u64 {
         cache.push(j)
     }
@@ -50,9 +50,9 @@ pub fn osa_distance(a: str, b: str) -> u64 {
     let ca: Vec<u32> = chars_of(a)
     let cb: Vec<u32> = chars_of(b)
     let b_len: u64 = cb.len()
-    let prev_two: Vec<u64> = []
-    let prev: Vec<u64> = []
-    let curr: Vec<u64> = []
+    let prev_two: Vec<u64> = Vec.with_capacity<u64>(b_len + 1u64)
+    let prev: Vec<u64> = Vec.with_capacity<u64>(b_len + 1u64)
+    let curr: Vec<u64> = Vec.with_capacity<u64>(b_len + 1u64)
     for k in 0..b_len + 1u64 {
         prev_two.push(k)
         prev.push(k)
@@ -97,7 +97,7 @@ pub fn damerau_levenshtein(a: str, b: str) -> u64 {
     }
     let width: u64 = a_len + 2u64
     let size: u64 = (a_len + 2u64) * (b_len + 2u64)
-    let distances: Vec<u64> = []
+    let distances: Vec<u64> = Vec.with_capacity<u64>(size)
     for _ in 0..size {
         distances.push(0u64)
     }
@@ -153,8 +153,8 @@ pub fn jaro(a: str, b: str) -> f64 {
     }
     let raw_range: u64 = max_u64(a_len, b_len) / 2u64
     let search_range: u64 = if raw_range > 0u64 { raw_range - 1u64 } else { 0u64 }
-    let a_flags: Vec<bool> = []
-    let b_flags: Vec<bool> = []
+    let a_flags: Vec<bool> = Vec.with_capacity<bool>(a_len)
+    let b_flags: Vec<bool> = Vec.with_capacity<bool>(b_len)
     for _ in 0..a_len {
         a_flags.push(false)
     }
@@ -209,15 +209,18 @@ pub fn jaro(a: str, b: str) -> f64 {
 pub fn jaro_winkler(a: str, b: str) -> f64 {
     let sim: f64 = jaro(a, b)
     if sim > 0.7 {
-        let ca: Vec<u32> = chars_of(a)
-        let cb: Vec<u32> = chars_of(b)
-        let lim: u64 = min_u64(min_u64(ca.len(), cb.len()), 4u64)
+        let ia: u64 = 0u64
+        let ib: u64 = 0u64
         let prefix: u64 = 0u64
-        for i in 0..lim {
-            if ca[i] != cb[i] {
+        while prefix < 4u64 && ia < a.len() && ib < b.len() {
+            let da: std.text.Decoded = std.text.decode_char(a, ia)
+            let db: std.text.Decoded = std.text.decode_char(b, ib)
+            if da.c != db.c {
                 break
             }
             prefix += 1u64
+            ia += da.len
+            ib += db.len
         }
         sim + 0.1 * prefix.to_f64() * (1.0 - sim)
     } else {
