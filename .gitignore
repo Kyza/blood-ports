@@ -1,0 +1,9 @@
+.worktrees/
+.blood/
+target/
+bin/
+*.o
+*.a
+*.so
+*.dylib
+*.exe
