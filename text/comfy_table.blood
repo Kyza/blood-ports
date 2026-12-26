@@ -52,16 +52,23 @@ priv fn touch_widths(mut widths: Vec<u64>, cells: Vec<str>) {
     }
 }
 
-priv fn border_line(widths: Vec<u64>, fill: str, left: str, mid: str, right: str) -> str {
+priv struct BorderStyle {
+    fill: str
+    left: str
+    mid: str
+    right: str
+}
+
+priv fn border_line(widths: Vec<u64>, style: BorderStyle) -> str {
     let out: str = ""
-    out.push(left.clone())
+    out.push(style.left)
     for c in 0..widths.len() {
         if c > 0u64 {
-            out.push(mid.clone())
+            out.push(style.mid)
         }
-        out.push(std.text.repeat(fill.clone(), widths[c] + 2u64))
+        out.push(std.text.repeat(style.fill, widths[c] + 2u64))
     }
-    out.push(right.clone())
+    out.push(style.right)
     out
 }
 
@@ -131,10 +138,10 @@ pub fn Table.render(t: Table) -> str {
         widths.push(0u64)
     }
     if t.has_head {
-        touch_widths(mut widths, t.head.clone())
+        touch_widths(mut widths, t.head)
     }
     for r in t.body {
-        touch_widths(mut widths, r.clone())
+        touch_widths(mut widths, r)
     }
     if t.has_limit {
         let overhead: u64 = 3u64 * ncols + 1u64
@@ -161,24 +168,24 @@ pub fn Table.render(t: Table) -> str {
         }
     }
     let lines: Vec<str> = []
-    lines.push(border_line(widths, "-", "+", "+", "+"))
+    lines.push(border_line(widths, BorderStyle { fill: "-", left: "+", mid: "+", right: "+" }))
     if t.has_head {
-        let hl: Vec<str> = render_row_lines(t.head.clone(), widths)
+        let hl: Vec<str> = render_row_lines(t.head, widths)
         for l in move hl {
             lines.push(l)
         }
-        lines.push(border_line(widths, "=", "+", "=", "+"))
+        lines.push(border_line(widths, BorderStyle { fill: "=", left: "+", mid: "=", right: "+" }))
     }
     for r in 0..t.body.len() {
-        let rl: Vec<str> = render_row_lines(t.body[r].clone(), widths)
+        let rl: Vec<str> = render_row_lines(t.body[r], widths)
         for l in move rl {
             lines.push(l)
         }
         if r + 1u64 < t.body.len() {
-            lines.push(border_line(widths, "-", "|", "+", "|"))
+            lines.push(border_line(widths, BorderStyle { fill: "-", left: "|", mid: "+", right: "|" }))
         }
     }
-    lines.push(border_line(widths, "-", "+", "+", "+"))
+    lines.push(border_line(widths, BorderStyle { fill: "-", left: "+", mid: "+", right: "+" }))
     let out: str = ""
     for i in 0..lines.len() {
         if i > 0u64 {

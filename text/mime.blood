@@ -175,12 +175,12 @@ pub fn Mime.suffix(m: Mime) -> str {
 /// `type/subtype[+suffix]`, without parameters.
 pub fn Mime.essence(m: Mime) -> str {
     let out: str = ""
-    out.push(m.kind.clone())
+    out.push(m.kind)
     out.push("/")
-    out.push(m.subtype.clone())
+    out.push(m.subtype)
     if m.suffix.len() > 0u64 {
         out.push("+")
-        out.push(m.suffix.clone())
+        out.push(m.suffix)
     }
     out
 }
@@ -190,16 +190,16 @@ pub fn Mime.to_str(m: Mime) -> str {
     let out: str = m.essence()
     for p in m.params {
         out.push("; ")
-        out.push(p.0.clone())
+        out.push(p.0)
         out.push("=")
-        out.push(p.1.clone())
+        out.push(p.1)
     }
     out
 }
 
 /// Value of parameter `name` (ASCII case-insensitive name).
 pub fn Mime.param(m: Mime, name: str) -> Option<str> {
-    let want: str = ascii_lower(name.clone())
+    let want: str = ascii_lower(name)
     for p in m.params {
         if p.0 == want {
             return .Some(p.1.clone())

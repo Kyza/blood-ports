@@ -217,9 +217,9 @@ pub fn indent(text: str, prefix: str) -> str {
         }
         let line: str = parts[idx].clone()
         if line.trim().is_empty() {
-            result.push(trimmed_prefix.clone())
+            result.push(trimmed_prefix)
         } else {
-            result.push(prefix.clone())
+            result.push(prefix)
         }
         result.push(line)
     }
