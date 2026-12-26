@@ -77,10 +77,13 @@ const AES_INV_SBOX: [u8; 256] = [
     0xe1u8, 0x69u8, 0x14u8, 0x63u8, 0x55u8, 0x21u8, 0x0cu8, 0x7du8,
 ]
 
-/// Expanded AES key: `rounds` is 10/12/14 and `round_keys` holds 16 bytes per round key.
+/// Expanded AES key: `rounds` is 10/12/14, `round_keys` holds 16 bytes per round key,
+/// and `inv_round_keys` holds the equivalent-inverse-cipher schedule (middle round keys
+/// transformed by InvMixColumns).
 pub struct AesKey {
     pub rounds: u64
     pub round_keys: [u8; 240]
+    priv inv_round_keys: [u8; 240]
 }
 
 /// Creates an AES-128, AES-192 or AES-256 key schedule from 16, 24 or 32 key bytes.
@@ -127,69 +130,57 @@ pub fn AesKey.new(key: [u8]) -> AesKey fails { Error } {
         rk[d + 3u64] = rk[q + 3u64] ^ fourth
         i += 1u64
     }
-    AesKey { rounds, round_keys: rk }
+    let inv_rk: [u8; 240] = [0u8; 240]
+    for i in 0..16u64 {
+        inv_rk[i] = rk[i]
+        inv_rk[rounds * 16u64 + i] = rk[rounds * 16u64 + i]
+    }
+    for r in 1..rounds {
+        for c in 0..4u64 {
+            let off: u64 = r * 16u64 + c * 4u64
+            let word: u32 = std.bytes.load_u32_be(rk, off)
+            let mixed: u32 = aes_inv_mix_word(word)
+            std.bytes.store_u32_be_slice(mut inv_rk, off, mixed)
+        }
+    }
+    AesKey { rounds, round_keys: rk, inv_round_keys: inv_rk }
 }
 
-priv fn aes_add_round_key(mut state: [u8], k: AesKey, round: u64) {
-    let base: u64 = round * 16u64
-    for i in 0..16u64 {
-        state[i] ^= k.round_keys[base + i]
-    }
+@inline
+priv fn aes_inv_mix_word(w: u32) -> u32 {
+    let a0: u8 = ((w >> 24u32) & 0xFFu32).to_u8()
+    let a1: u8 = ((w >> 16u32) & 0xFFu32).to_u8()
+    let a2: u8 = ((w >> 8u32) & 0xFFu32).to_u8()
+    let a3: u8 = (w & 0xFFu32).to_u8()
+    let u: u8 = aes_xtime(aes_xtime(a0 ^ a2))
+    let v: u8 = aes_xtime(aes_xtime(a1 ^ a3))
+    let b0: u8 = a0 ^ u
+    let b1: u8 = a1 ^ v
+    let b2: u8 = a2 ^ u
+    let b3: u8 = a3 ^ v
+    let t: u8 = b0 ^ b1 ^ b2 ^ b3
+    let o0: u8 = b0 ^ t ^ aes_xtime(b0 ^ b1)
+    let o1: u8 = b1 ^ t ^ aes_xtime(b1 ^ b2)
+    let o2: u8 = b2 ^ t ^ aes_xtime(b2 ^ b3)
+    let o3: u8 = b3 ^ t ^ aes_xtime(b3 ^ b0)
+    (o0.to_u32() << 24u32)
+        | (o1.to_u32() << 16u32)
+        | (o2.to_u32() << 8u32)
+        | o3.to_u32()
 }
 
-priv fn aes_sub_bytes(mut state: [u8]) {
-    for i in 0..16u64 {
-        state[i] = AES_SBOX[state[i]]
-    }
+@inline
+priv fn aes_rk(k: AesKey, round: u64, col: u64) -> u32 {
+    std.bytes.load_u32_be(k.round_keys, round * 16u64 + col * 4u64)
 }
 
-priv fn aes_inv_sub_bytes(mut state: [u8]) {
-    for i in 0..16u64 {
-        state[i] = AES_INV_SBOX[state[i]]
-    }
-}
-
-priv fn aes_shift_rows(mut state: [u8]) {
-    let s: [u8; 16] = [0u8; 16]
-    for i in 0..16u64 {
-        s[i] = state[i]
-    }
-    // row 0 unchanged; row 1 left 1; row 2 left 2; row 3 left 3
-    state[1] = s[5]
-    state[5] = s[9]
-    state[9] = s[13]
-    state[13] = s[1]
-    state[2] = s[10]
-    state[6] = s[14]
-    state[10] = s[2]
-    state[14] = s[6]
-    state[3] = s[15]
-    state[7] = s[3]
-    state[11] = s[7]
-    state[15] = s[11]
-}
-
-priv fn aes_inv_shift_rows(mut state: [u8]) {
-    let s: [u8; 16] = [0u8; 16]
-    for i in 0..16u64 {
-        s[i] = state[i]
-    }
-    // row 1 right 1; row 2 right 2; row 3 right 3 (= left 1)
-    state[1] = s[13]
-    state[5] = s[1]
-    state[9] = s[5]
-    state[13] = s[9]
-    state[2] = s[10]
-    state[6] = s[14]
-    state[10] = s[2]
-    state[14] = s[6]
-    state[3] = s[7]
-    state[7] = s[11]
-    state[11] = s[15]
-    state[15] = s[3]
+@inline
+priv fn aes_inv_rk(k: AesKey, round: u64, col: u64) -> u32 {
+    std.bytes.load_u32_be(k.inv_round_keys, round * 16u64 + col * 4u64)
 }
 
 /// Multiplication by 2 in GF(2^8) modulo x^8 + x^4 + x^3 + x + 1.
+@inline
 priv fn aes_xtime(b: u8) -> u8 {
     let hi: u8 = b >> 7u8
     let doubled: u8 = (b & 0x7Fu8) * 2u8
@@ -200,87 +191,118 @@ priv fn aes_xtime(b: u8) -> u8 {
     }
 }
 
-/// Multiplication in GF(2^8) with the AES polynomial.
-priv fn aes_mul(a: u8, b: u8) -> u8 {
-    let result: u8 = 0u8
-    let aa: u8 = a
-    let bb: u8 = b
-    for _ in 0..8u64 {
-        if (bb & 1u8) != 0u8 {
-            result ^= aa
-        }
-        aa = aes_xtime(aa)
-        bb >>= 1u8
-    }
-    result
-}
-
-priv fn aes_mix_columns(mut state: [u8]) {
-    for c in 0..4u64 {
-        let p: u64 = c * 4u64
-        let a0: u8 = state[p]
-        let a1: u8 = state[p + 1u64]
-        let a2: u8 = state[p + 2u64]
-        let a3: u8 = state[p + 3u64]
-        state[p] = aes_mul(a0, 2u8) ^ aes_mul(a1, 3u8) ^ a2 ^ a3
-        state[p + 1u64] = a0 ^ aes_mul(a1, 2u8) ^ aes_mul(a2, 3u8) ^ a3
-        state[p + 2u64] = a0 ^ a1 ^ aes_mul(a2, 2u8) ^ aes_mul(a3, 3u8)
-        state[p + 3u64] = aes_mul(a0, 3u8) ^ a1 ^ a2 ^ aes_mul(a3, 2u8)
-    }
-}
-
-priv fn aes_inv_mix_columns(mut state: [u8]) {
-    for c in 0..4u64 {
-        let p: u64 = c * 4u64
-        let a0: u8 = state[p]
-        let a1: u8 = state[p + 1u64]
-        let a2: u8 = state[p + 2u64]
-        let a3: u8 = state[p + 3u64]
-        state[p] = aes_mul(a0, 14u8) ^ aes_mul(a1, 11u8) ^ aes_mul(a2, 13u8) ^ aes_mul(a3, 9u8)
-        state[p + 1u64] = aes_mul(a0, 9u8) ^ aes_mul(a1, 14u8) ^ aes_mul(a2, 11u8) ^ aes_mul(a3, 13u8)
-        state[p + 2u64] = aes_mul(a0, 13u8) ^ aes_mul(a1, 9u8) ^ aes_mul(a2, 14u8) ^ aes_mul(a3, 11u8)
-        state[p + 3u64] = aes_mul(a0, 11u8) ^ aes_mul(a1, 13u8) ^ aes_mul(a2, 9u8) ^ aes_mul(a3, 14u8)
-    }
-}
-
 /// Encrypts one 16-byte block with the expanded key (FIPS-197 AES-128/192/256).
 pub fn AesKey.encrypt_block(k: AesKey, block: [u8; 16]) -> [u8; 16] {
-    let state: [u8; 16] = [0u8; 16]
-    for i in 0..16u64 {
-        state[i] = block[i]
-    }
-    aes_add_round_key(mut state, k, 0u64)
+    let s0: u32 = std.bytes.load_u32_be(block, 0u64) ^ aes_rk(k, 0u64, 0u64)
+    let s1: u32 = std.bytes.load_u32_be(block, 4u64) ^ aes_rk(k, 0u64, 1u64)
+    let s2: u32 = std.bytes.load_u32_be(block, 8u64) ^ aes_rk(k, 0u64, 2u64)
+    let s3: u32 = std.bytes.load_u32_be(block, 12u64) ^ aes_rk(k, 0u64, 3u64)
     let r: u64 = 1u64
     while r < k.rounds {
-        aes_sub_bytes(mut state)
-        aes_shift_rows(mut state)
-        aes_mix_columns(mut state)
-        aes_add_round_key(mut state, k, r)
+        let t0: u32 = AES_TE0[((s0 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TE1[((s1 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TE2[((s2 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TE3[(s3 & 0xFFu32).to_u64()]
+            ^ aes_rk(k, r, 0u64)
+        let t1: u32 = AES_TE0[((s1 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TE1[((s2 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TE2[((s3 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TE3[(s0 & 0xFFu32).to_u64()]
+            ^ aes_rk(k, r, 1u64)
+        let t2: u32 = AES_TE0[((s2 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TE1[((s3 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TE2[((s0 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TE3[(s1 & 0xFFu32).to_u64()]
+            ^ aes_rk(k, r, 2u64)
+        let t3: u32 = AES_TE0[((s3 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TE1[((s0 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TE2[((s1 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TE3[(s2 & 0xFFu32).to_u64()]
+            ^ aes_rk(k, r, 3u64)
+        s0 = t0
+        s1 = t1
+        s2 = t2
+        s3 = t3
         r += 1u64
     }
-    aes_sub_bytes(mut state)
-    aes_shift_rows(mut state)
-    aes_add_round_key(mut state, k, k.rounds)
-    state
+    let f0: u32 = (AES_SBOX[((s0 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_SBOX[((s1 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_SBOX[((s2 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_SBOX[(s3 & 0xFFu32).to_u64()].to_u32()
+    let f1: u32 = (AES_SBOX[((s1 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_SBOX[((s2 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_SBOX[((s3 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_SBOX[(s0 & 0xFFu32).to_u64()].to_u32()
+    let f2: u32 = (AES_SBOX[((s2 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_SBOX[((s3 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_SBOX[((s0 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_SBOX[(s1 & 0xFFu32).to_u64()].to_u32()
+    let f3: u32 = (AES_SBOX[((s3 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_SBOX[((s0 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_SBOX[((s1 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_SBOX[(s2 & 0xFFu32).to_u64()].to_u32()
+    let out: [u8; 16] = [0u8; 16]
+    std.bytes.store_u32_be_slice(mut out, 0u64, f0 ^ aes_rk(k, k.rounds, 0u64))
+    std.bytes.store_u32_be_slice(mut out, 4u64, f1 ^ aes_rk(k, k.rounds, 1u64))
+    std.bytes.store_u32_be_slice(mut out, 8u64, f2 ^ aes_rk(k, k.rounds, 2u64))
+    std.bytes.store_u32_be_slice(mut out, 12u64, f3 ^ aes_rk(k, k.rounds, 3u64))
+    out
 }
 
 /// Decrypts one 16-byte block with the expanded key (inverse of [[AesKey.encrypt_block]]).
 pub fn AesKey.decrypt_block(k: AesKey, block: [u8; 16]) -> [u8; 16] {
-    let state: [u8; 16] = [0u8; 16]
-    for i in 0..16u64 {
-        state[i] = block[i]
-    }
-    aes_add_round_key(mut state, k, k.rounds)
-    aes_inv_shift_rows(mut state)
-    aes_inv_sub_bytes(mut state)
+    let s0: u32 = std.bytes.load_u32_be(block, 0u64) ^ aes_rk(k, k.rounds, 0u64)
+    let s1: u32 = std.bytes.load_u32_be(block, 4u64) ^ aes_rk(k, k.rounds, 1u64)
+    let s2: u32 = std.bytes.load_u32_be(block, 8u64) ^ aes_rk(k, k.rounds, 2u64)
+    let s3: u32 = std.bytes.load_u32_be(block, 12u64) ^ aes_rk(k, k.rounds, 3u64)
     let r: u64 = k.rounds
     while r > 1u64 {
         r -= 1u64
-        aes_add_round_key(mut state, k, r)
-        aes_inv_mix_columns(mut state)
-        aes_inv_shift_rows(mut state)
-        aes_inv_sub_bytes(mut state)
+        let t0: u32 = AES_TD0[((s0 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TD1[((s3 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TD2[((s2 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TD3[(s1 & 0xFFu32).to_u64()]
+            ^ aes_inv_rk(k, r, 0u64)
+        let t1: u32 = AES_TD0[((s1 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TD1[((s0 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TD2[((s3 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TD3[(s2 & 0xFFu32).to_u64()]
+            ^ aes_inv_rk(k, r, 1u64)
+        let t2: u32 = AES_TD0[((s2 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TD1[((s1 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TD2[((s0 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TD3[(s3 & 0xFFu32).to_u64()]
+            ^ aes_inv_rk(k, r, 2u64)
+        let t3: u32 = AES_TD0[((s3 >> 24u32) & 0xFFu32).to_u64()]
+            ^ AES_TD1[((s2 >> 16u32) & 0xFFu32).to_u64()]
+            ^ AES_TD2[((s1 >> 8u32) & 0xFFu32).to_u64()]
+            ^ AES_TD3[(s0 & 0xFFu32).to_u64()]
+            ^ aes_inv_rk(k, r, 3u64)
+        s0 = t0
+        s1 = t1
+        s2 = t2
+        s3 = t3
     }
-    aes_add_round_key(mut state, k, 0u64)
-    state
+    let f0: u32 = (AES_INV_SBOX[((s0 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_INV_SBOX[((s3 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_INV_SBOX[((s2 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_INV_SBOX[(s1 & 0xFFu32).to_u64()].to_u32()
+    let f1: u32 = (AES_INV_SBOX[((s1 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_INV_SBOX[((s0 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_INV_SBOX[((s3 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_INV_SBOX[(s2 & 0xFFu32).to_u64()].to_u32()
+    let f2: u32 = (AES_INV_SBOX[((s2 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_INV_SBOX[((s1 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_INV_SBOX[((s0 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_INV_SBOX[(s3 & 0xFFu32).to_u64()].to_u32()
+    let f3: u32 = (AES_INV_SBOX[((s3 >> 24u32) & 0xFFu32).to_u64()].to_u32() << 24u32)
+        | (AES_INV_SBOX[((s2 >> 16u32) & 0xFFu32).to_u64()].to_u32() << 16u32)
+        | (AES_INV_SBOX[((s1 >> 8u32) & 0xFFu32).to_u64()].to_u32() << 8u32)
+        | AES_INV_SBOX[(s0 & 0xFFu32).to_u64()].to_u32()
+    let out: [u8; 16] = [0u8; 16]
+    std.bytes.store_u32_be_slice(mut out, 0u64, f0 ^ aes_rk(k, 0u64, 0u64))
+    std.bytes.store_u32_be_slice(mut out, 4u64, f1 ^ aes_rk(k, 0u64, 1u64))
+    std.bytes.store_u32_be_slice(mut out, 8u64, f2 ^ aes_rk(k, 0u64, 2u64))
+    std.bytes.store_u32_be_slice(mut out, 12u64, f3 ^ aes_rk(k, 0u64, 3u64))
+    out
 }

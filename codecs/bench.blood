@@ -1,0 +1,190 @@
+// Benchmark workload for the codecs package.
+// Covers all ten source crates: cobs, weezl, cesu8, simd_cesu8, half, salsa20,
+// aes, cbc, ctr and block-padding.
+namespace codecs
+
+const BENCH_MIX_BASIS: u64 = 0xcbf29ce484222325u64
+const BENCH_MIX_PRIME: u64 = 0x100000001b3u64
+
+@overflow(wrap)
+priv fn bench_mix_bytes(h: u64, data: [u8]) -> u64 {
+    let x: u64 = h
+    for b in data {
+        x ^= b.to_u64()
+        x *= BENCH_MIX_PRIME
+    }
+    x
+}
+
+@overflow(wrap)
+priv fn bench_mix_u64(h: u64, v: u64) -> u64 {
+    (h ^ v) * BENCH_MIX_PRIME
+}
+
+@overflow(wrap)
+priv fn bench_make(len: u64, seed: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(len)
+    for i in 0..len {
+        if i % 37u64 == 0u64 {
+            out.push(0u8)
+        } else {
+            let x: u64 = (i * 37u64 + (seed & 0xFFFFu64) * 13u64 + (i >> 3u64) * 11u64) & 255u64
+            out.push(x.to_u8())
+        }
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn bench_once(h_in: u64) -> u64 fails { Error } {
+    let h: u64 = h_in
+    let seed: u64 = std.u64.black_box(0x636f64656373u64)
+
+    // cobs: encode, decode, sentinel decode
+    let cobs_in: Vec<u8> = bench_make(257u64, seed ^ 0x11u64)
+    let cobs_enc: Vec<u8> = cobs_encode(cobs_in)
+    h = bench_mix_u64(h, cobs_max_encoding_length(cobs_in.len()))
+    h = bench_mix_bytes(h, cobs_enc)
+    let cobs_dec: Vec<u8> = cobs_decode(cobs_enc)?
+    h = bench_mix_bytes(h, cobs_dec)
+    let sentinel: u8 = 0xA5u8
+    let sentinel_enc: Vec<u8> = Vec.with_capacity(cobs_enc.len())
+    for i in 0..cobs_enc.len() {
+        sentinel_enc.push(cobs_enc[i] ^ sentinel)
+    }
+    let sentinel_dec: Vec<u8> = cobs_decode_with_sentinel(sentinel_enc, sentinel)?
+    h = bench_mix_bytes(h, sentinel_dec)
+
+    // weezl: GIF-style LSB LZW encode/decode
+    let lzw_in: Vec<u8> = bench_make(512u64, seed ^ 0x22u64)
+    let lzw_enc: Vec<u8> = lzw_encode(lzw_in, 8u32)
+    h = bench_mix_bytes(h, lzw_enc)
+    let lzw_dec: Vec<u8> = lzw_decode(lzw_enc, 8u32)?
+    h = bench_mix_bytes(h, lzw_dec)
+
+    // cesu8 + simd_cesu8 scalar path: BMP fast path and surrogate-pair path
+    let bmp: str = std.text.repeat("codecs: a\u{e9}\u{65e5}-0123456789-", 4u64)
+    let full: str = std.text.repeat("codecs: a\u{e9}\u{65e5}\u{1f600}\u{10401}\u{10437}-", 4u64)
+    let bmp_needs: bool = cesu8_needs_encoded(bmp)
+    h = bench_mix_u64(h, if bmp_needs { 1u64 } else { 0u64 })
+    let bmp_cesu: Vec<u8> = to_cesu8(bmp)
+    h = bench_mix_bytes(h, bmp_cesu)
+    let bmp_back: str = from_cesu8(bmp_cesu)?
+    let bmp_back_bytes: [u8] = bmp_back
+    h = bench_mix_bytes(h, bmp_back_bytes)
+    let full_needs: bool = cesu8_needs_encoded(full)
+    h = bench_mix_u64(h, if full_needs { 1u64 } else { 0u64 })
+    let full_cesu: Vec<u8> = to_cesu8(full)
+    h = bench_mix_bytes(h, full_cesu)
+    let full_back: str = from_cesu8(full_cesu)?
+    let full_back_bytes: [u8] = full_back
+    h = bench_mix_bytes(h, full_back_bytes)
+
+    // half: f16 and bfloat16 conversions and flags
+    for i in 0..128u64 {
+        let bits64: u64 = seed ^ (i * 0x9E3779B1u64) ^ (i << 13u64)
+        let bits: u32 = (bits64 & 0xFFFF_FFFFu64).to_u32()
+        let x: f32 = std.f32.from_bits(bits)
+        let h16: Half = Half.from_f32(x)
+        h = bench_mix_u64(h, h16.bits().to_u64())
+        h = bench_mix_u64(h, h16.to_f32().to_bits().to_u64())
+        let hf: u64 = (if h16.is_nan() { 1u64 } else { 0u64 })
+            | (if h16.is_infinite() { 2u64 } else { 0u64 })
+            | (if h16.is_sign_negative() { 4u64 } else { 0u64 })
+        h = bench_mix_u64(h, hf)
+        let h16b: Half = Half.from_bits(h16.bits())
+        h = bench_mix_u64(h, h16b.bits().to_u64())
+        let bf: Bfloat16 = Bfloat16.from_f32(x)
+        h = bench_mix_u64(h, bf.bits().to_u64())
+        h = bench_mix_u64(h, bf.to_f32().to_bits().to_u64())
+        let bff: u64 = (if bf.is_nan() { 1u64 } else { 0u64 })
+            | (if bf.is_infinite() { 2u64 } else { 0u64 })
+            | (if bf.is_sign_negative() { 4u64 } else { 0u64 })
+        h = bench_mix_u64(h, bff)
+        let bfb: Bfloat16 = Bfloat16.from_bits(bf.bits())
+        h = bench_mix_u64(h, bfb.bits().to_u64())
+    }
+
+    // salsa20 and xsalsa20
+    let skey: Vec<u8> = bench_make(32u64, seed ^ 0x33u64)
+    let snonce: Vec<u8> = bench_make(8u64, seed ^ 0x34u64)
+    let sxnonce: Vec<u8> = bench_make(24u64, seed ^ 0x35u64)
+    let sdata: Vec<u8> = bench_make(256u64, seed ^ 0x36u64)
+    let sblock: [u8; 64] = salsa20_block(skey, snonce, 0u64)?
+    h = bench_mix_bytes(h, sblock)
+    let sx: Vec<u8> = salsa20_xor(skey, snonce, sdata)?
+    h = bench_mix_bytes(h, sx)
+    let xxs: Vec<u8> = xsalsa20_xor(skey, sxnonce, sdata)?
+    h = bench_mix_bytes(h, xxs)
+
+    // aes: key schedules and AES-128/192/256 block encrypt/decrypt
+    let k128bytes: Vec<u8> = bench_make(16u64, seed ^ 0x41u64)
+    let k192bytes: Vec<u8> = bench_make(24u64, seed ^ 0x42u64)
+    let k256bytes: Vec<u8> = bench_make(32u64, seed ^ 0x43u64)
+    let k128: AesKey = AesKey.new(k128bytes)?
+    let k192: AesKey = AesKey.new(k192bytes)?
+    let k256: AesKey = AesKey.new(k256bytes)?
+    let aes_in: Vec<u8> = bench_make(64u64, seed ^ 0x44u64)
+    for i in 0..4u64 {
+        let blk: [u8; 16] = [0u8; 16]
+        for j in 0..16u64 {
+            blk[j] = aes_in[i * 16u64 + j]
+        }
+        let c1: [u8; 16] = k128.encrypt_block(blk)
+        h = bench_mix_bytes(h, c1)
+        let p1: [u8; 16] = k128.decrypt_block(c1)
+        h = bench_mix_bytes(h, p1)
+        let c2: [u8; 16] = k192.encrypt_block(blk)
+        h = bench_mix_bytes(h, c2)
+        let p2: [u8; 16] = k192.decrypt_block(c2)
+        h = bench_mix_bytes(h, p2)
+        let c3: [u8; 16] = k256.encrypt_block(blk)
+        h = bench_mix_bytes(h, c3)
+        let p3: [u8; 16] = k256.decrypt_block(c3)
+        h = bench_mix_bytes(h, p3)
+    }
+
+    // cbc and ctr with AES-128
+    let iv_bytes: Vec<u8> = bench_make(16u64, seed ^ 0x47u64)
+    let iv: [u8; 16] = [0u8; 16]
+    for i in 0..16u64 {
+        iv[i] = iv_bytes[i]
+    }
+    let mode_in: Vec<u8> = bench_make(64u64, seed ^ 0x45u64)
+    let cbc_out: Vec<u8> = cbc_encrypt(k128, iv, mode_in)?
+    h = bench_mix_bytes(h, cbc_out)
+    let cbc_back: Vec<u8> = cbc_decrypt(k128, iv, cbc_out)?
+    h = bench_mix_bytes(h, cbc_back)
+    let ctr_out: Vec<u8> = ctr_xor(k128, iv, mode_in)
+    h = bench_mix_bytes(h, ctr_out)
+    let ctr_back: Vec<u8> = ctr_xor(k128, iv, ctr_out)
+    h = bench_mix_bytes(h, ctr_back)
+
+    // pkcs7 padding
+    let pad_in: Vec<u8> = bench_make(37u64, seed ^ 0x46u64)
+    let padded: Vec<u8> = pkcs7_pad(pad_in, 16u64)
+    h = bench_mix_bytes(h, padded)
+    let unpadded: Vec<u8> = pkcs7_unpad(padded, 16u64)?
+    h = bench_mix_bytes(h, unpadded)
+
+    h
+}
+
+/// Deterministic benchmark workload: runs the fixed batch `iterations` times and returns
+/// a rolling FNV-1a checksum over every produced output.
+pub fn bench_workload(iterations: u64) -> u64 {
+    let h: u64 = BENCH_MIX_BASIS
+    for _ in 0..iterations {
+        h = bench_once(h) ?? 0u64
+    }
+    h
+}
+
+/// `std.perf.Bencher` driver: runs one fixed batch per step and returns the rolling checksum.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let checksum: u64 = 0u64
+    while b.step() {
+        checksum = bench_mix_u64(checksum, bench_workload(1u64))
+    }
+    checksum
+}
