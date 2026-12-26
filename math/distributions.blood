@@ -1,0 +1,117 @@
+/// Continuous and discrete distribution samplers over `std.rand.Rng`.
+///
+/// Ported from rand_distr 0.6.0, MIT OR Apache-2.0, Copyright the Rand project developers:
+/// - `Normal::sample` (`src/normal.rs`): `mean + std_dev * zscore`, using `std.rand.Rng.normal`
+///   (the `std` Marsaglia polar standard normal).
+/// - `Exp::sample` (`src/exponential.rs`): exponential variate via `-ln(U) / lambda` (`Exp1`).
+/// - `Gamma::sample` (`src/gamma.rs`): Marsaglia and Tsang (2000) method, including the
+///   `shape < 1` boost `Gamma(shape + 1) * U^(1/shape)` and the `shape == 1` exponential path.
+/// - `Poisson::sample` (`src/poisson.rs`): Knuth's product method for `lambda < 12`
+///   (the upstream rejection method for larger `lambda` is not ported; Knuth is used for all
+///   accepted `lambda`).
+/// - `Uniform`: `low + (high - low) * U` via `std.rand.Rng.range_f64` (in `[low, high)`).
+/// - `Bernoulli`: `rng.unit() < p`.
+///
+/// Invalid parameters do not fail or trap (the signatures have no `fails` row): they return a
+/// documented sentinel. `uniform` returns `NaN` unless `low < high` and both bounds are finite;
+/// `normal` returns `NaN` unless `std_dev >= 0` is finite; `exponential` returns `NaN` for
+/// `lambda < 0` or non-finite `lambda` (and `+infinity` for `lambda == 0`, matching upstream);
+/// `bernoulli` clamps outside `[0, 1]` (`p <= 0` or `NaN` is always `false`, `p >= 1` is always
+/// `true`); `poisson` returns `0` unless `lambda > 0` is finite; `gamma` returns `NaN` unless
+/// `shape > 0` and `scale > 0` are both finite.
+namespace math
+
+/// A uniform float in `[low, high)`, or `NaN` when `low >= high` or a bound is non-finite.
+pub fn uniform(mut rng: std.rand.Rng, low: f64, high: f64) -> f64 {
+    if !(low < high) || !low.is_finite() || !high.is_finite() {
+        return std.f64.NAN
+    }
+    rng.range_f64(low, high)
+}
+
+/// A normal variate with `mean` and standard deviation `std_dev`, or `NaN` when `std_dev` is
+/// negative or non-finite.
+pub fn normal(mut rng: std.rand.Rng, mean: f64, std_dev: f64) -> f64 {
+    if !(std_dev >= 0.0) || !std_dev.is_finite() {
+        return std.f64.NAN
+    }
+    mean + std_dev * rng.normal()
+}
+
+/// A strictly positive uniform draw in `(0, 1)`, matching rand's `Open01`.
+priv fn open01(mut rng: std.rand.Rng) -> f64 {
+    let u: f64 = rng.unit()
+    while !(u > 0.0) {
+        u = rng.unit()
+    }
+    u
+}
+
+/// An exponential variate with rate `lambda` (mean `1 / lambda`). Returns `+infinity` for
+/// `lambda == 0` (matching upstream) and `NaN` for negative or non-finite `lambda`.
+pub fn exponential(mut rng: std.rand.Rng, lambda: f64) -> f64 {
+    if !(lambda >= 0.0) || !lambda.is_finite() {
+        return std.f64.NAN
+    }
+    if lambda == 0.0 {
+        return std.f64.INFINITY
+    }
+    -std.f64.ln(open01(mut rng)) / lambda
+}
+
+/// A Bernoulli trial with success probability `p`; clamps `p` outside `[0, 1]` (`false` for
+/// `p <= 0` or `NaN`, `true` for `p >= 1`).
+pub fn bernoulli(mut rng: std.rand.Rng, p: f64) -> bool {
+    if !(p > 0.0) {
+        return false
+    }
+    if p >= 1.0 {
+        return true
+    }
+    rng.unit() < p
+}
+
+/// A Poisson variate with mean `lambda` via Knuth's product method. Returns `0` unless
+/// `lambda > 0` is finite.
+pub fn poisson(mut rng: std.rand.Rng, lambda: f64) -> u64 {
+    if !(lambda > 0.0) || !lambda.is_finite() {
+        return 0u64
+    }
+    let limit: f64 = (-lambda).exp()
+    let k: u64 = 0
+    let p: f64 = rng.unit()
+    while p > limit {
+        p *= rng.unit()
+        k += 1
+    }
+    k
+}
+
+/// A gamma variate with `shape` and `scale` via Marsaglia and Tsang (2000). Returns `NaN`
+/// unless `shape > 0` and `scale > 0` are both finite.
+pub fn gamma(mut rng: std.rand.Rng, shape: f64, scale: f64) -> f64 {
+    if !(shape > 0.0) || !(scale > 0.0) || !shape.is_finite() || !scale.is_finite() {
+        return std.f64.NAN
+    }
+    if shape == 1.0 {
+        return exponential(mut rng, 1.0 / scale)
+    }
+    if shape < 1.0 {
+        let g: f64 = gamma(mut rng, shape + 1.0, scale)
+        return g * std.f64.pow(open01(mut rng), 1.0 / shape)
+    }
+    let d: f64 = shape - 1.0 / 3.0
+    let c: f64 = 1.0 / (9.0 * d).sqrt()
+    loop {
+        let x: f64 = rng.normal()
+        let v_cbrt: f64 = 1.0 + c * x
+        if v_cbrt > 0.0 {
+            let v: f64 = v_cbrt * v_cbrt * v_cbrt
+            let u: f64 = open01(mut rng)
+            let x_sqr: f64 = x * x
+            if u < 1.0 - 0.0331 * x_sqr * x_sqr || u.ln() < 0.5 * x_sqr + d * (1.0 - v + v.ln()) {
+                return v * d * scale
+            }
+        }
+    }
+}

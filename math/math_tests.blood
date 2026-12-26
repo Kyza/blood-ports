@@ -1,0 +1,456 @@
+/// Tests for the `math` library: upstream vectors from num-complex 0.4.6 (MIT OR Apache-2.0),
+/// smawk 0.3.3 (MIT), sketches-ddsketch 0.4.2 (Apache-2.0) and rand_distr 0.6.0
+/// (MIT OR Apache-2.0), plus deterministic fixed-seed samples.
+namespace math.tests
+
+priv fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1.0e-10
+}
+
+test "num-complex arithmetic matches upstream vectors" {
+    // (1 + 2i) * (3 + 4i) == (3 - 8) + (4 + 6)i == -5 + 10i
+    let p: math.Complex = math.Complex.new(1.0, 2.0).mul(math.Complex.new(3.0, 4.0))
+    assert close(p.re, -5.0) && close(p.im, 10.0)
+    // (1 + 2i) / (3 + 4i) == ((3 + 8) + (6 - 4)i) / 25 == 0.44 + 0.08i
+    let q: math.Complex = math.Complex.new(1.0, 2.0).div(math.Complex.new(3.0, 4.0))
+    assert close(q.re, 0.44) && close(q.im, 0.08)
+    // Upstream test_add / test_sub / test_mul / test_div constants.
+    let i: math.Complex = math.Complex.new(0.0, 1.0)
+    let i2: math.Complex = i.mul(i)
+    assert close(i2.re, -1.0) && close(i2.im, 0.0)
+    let i4: math.Complex = i2.mul(i2)
+    assert close(i4.re, 1.0) && close(i4.im, 0.0)
+    let half: math.Complex = math.Complex.new(0.5, 0.5)
+    let sum: math.Complex = half.add(half)
+    assert close(sum.re, 1.0) && close(sum.im, 1.0)
+    let diff: math.Complex = i.sub(math.Complex.new(1.0, 0.0))
+    assert close(diff.re, -1.0) && close(diff.im, 1.0)
+    let a: math.Complex = math.Complex.new(-1.0, 1.0)
+    let d: math.Complex = a.div(i)
+    assert close(d.re, 1.0) && close(d.im, 1.0)
+    let self_div: math.Complex = a.div(a)
+    assert close(self_div.re, 1.0) && close(self_div.im, 0.0)
+}
+
+test "num-complex conjugate, norm, argument and polar conversion match upstream" {
+    // Upstream test_conj.
+    let c: math.Complex = math.Complex.new(1.0, 2.0)
+    let cj: math.Complex = c.conj()
+    assert close(cj.re, 1.0) && close(cj.im, -2.0)
+    let cc: math.Complex = cj.conj()
+    assert close(cc.re, c.re) && close(cc.im, c.im)
+    // Upstream test_norm: (1,1) -> norm_sqr 2, norm sqrt(2); (0.5,0.5) -> 0.5.
+    let one_one: math.Complex = math.Complex.new(1.0, 1.0)
+    assert close(one_one.norm_sqr(), 2.0)
+    assert close(one_one.norm(), 2.0f64.sqrt())
+    let half: math.Complex = math.Complex.new(0.5, 0.5)
+    assert close(half.norm_sqr(), 0.5)
+    assert close(half.norm(), 0.5f64.sqrt())
+    // Upstream test_arg.
+    assert close(math.Complex.new(1.0, 0.0).arg(), 0.0)
+    assert close(one_one.arg(), 0.25 * std.f64.PI)
+    assert close(math.Complex.new(-1.0, 1.0).arg(), 0.75 * std.f64.PI)
+    assert close(half.arg(), 0.25 * std.f64.PI)
+    // Polar round-trip.
+    let polar: math.Complex = math.Complex.from_polar(c.norm(), c.arg())
+    assert close(polar.re, c.re) && close(polar.im, c.im)
+    let quarter: math.Complex = math.Complex.from_polar(2.0, std.f64.HALF_PI)
+    assert close(quarter.re, 0.0) && close(quarter.im, 2.0)
+}
+
+priv fn brute_row_minima(matrix: Vec<Vec<i64>>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    for row in matrix {
+        if row.len() == 0 {
+            continue
+        }
+        let best: u64 = 0
+        let best_val: i64 = row[0]
+        for j in 1..row.len() {
+            if row[j] < best_val {
+                best_val = row[j]
+                best = j
+            }
+        }
+        out.push(best)
+    }
+    out
+}
+
+priv fn brute_column_minima(matrix: Vec<Vec<i64>>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new<u64>()
+    if matrix.len() == 0 {
+        return out
+    }
+    let ncols: u64 = matrix[0].len()
+    for j in 0..ncols {
+        let best: u64 = 0
+        let best_val: i64 = matrix[0][j]
+        for i in 1..matrix.len() {
+            if matrix[i][j] < best_val {
+                best_val = matrix[i][j]
+                best = i
+            }
+        }
+        out.push(best)
+    }
+    out
+}
+
+// Row minima of the squared distance matrix `(2*i - j)^2`, a deterministic Monge family.
+priv fn monge_matrix(n: u64) -> Vec<Vec<i64>> {
+    let m: Vec<Vec<i64>> = Vec.new<Vec<i64>>()
+    for i in 0..n {
+        let row: Vec<i64> = Vec.new<i64>()
+        for j in 0..n {
+            let d: i64 = 2 * i.to_i64() - j.to_i64()
+            row.push(d * d)
+        }
+        m.push(row)
+    }
+    m
+}
+
+test "smawk README and doc examples match upstream minima" {
+    // smawk 0.3.3 README / crate docs example (5x5).
+    let matrix: Vec<Vec<i64>> = [
+        [3, 2, 4, 5, 6],
+        [2, 1, 3, 3, 4],
+        [2, 1, 3, 3, 4],
+        [3, 2, 4, 3, 4],
+        [4, 3, 2, 1, 1],
+    ]
+    let col: Vec<u64> = math.column_minima(matrix.clone())
+    assert col == [1u64, 1u64, 4u64, 4u64, 4u64]
+    let row: Vec<u64> = math.row_minima(matrix.clone())
+    assert row == [1u64, 1u64, 1u64, 1u64, 3u64]
+
+    // smawk 0.3.3 lib.rs row_minima doc example (3x4).
+    let doc: Vec<Vec<i64>> = [
+        [4, 2, 4, 3],
+        [5, 3, 5, 3],
+        [5, 3, 3, 1],
+    ]
+    assert math.row_minima(doc.clone()) == [1u64, 1u64, 3u64]
+    assert math.column_minima(doc) == [0u64, 0u64, 2u64, 2u64]
+
+    // Upstream 1x1, 2x1, 1x2, 2x2 test matrices (recursive.rs tests).
+    let one: Vec<Vec<i64>> = [[2]]
+    assert math.row_minima(one.clone()) == [0u64]
+    assert math.column_minima(one) == [0u64]
+    let two_by_one: Vec<Vec<i64>> = [[3], [2]]
+    assert math.row_minima(two_by_one.clone()) == [0u64, 0u64]
+    assert math.column_minima(two_by_one) == [1u64]
+    let one_by_two: Vec<Vec<i64>> = [[2, 1]]
+    assert math.row_minima(one_by_two.clone()) == [1u64]
+    assert math.column_minima(one_by_two) == [0u64, 0u64]
+    let two_by_two: Vec<Vec<i64>> = [[3, 2], [2, 1]]
+    assert math.row_minima(two_by_two.clone()) == [1u64, 1u64]
+    assert math.column_minima(two_by_two) == [1u64, 1u64]
+}
+
+test "smawk agrees with brute-force oracle on deterministic totally monotone matrices" {
+    for n in 1u64..7u64 {
+        let matrix: Vec<Vec<i64>> = monge_matrix(n)
+        let smawk_rows: Vec<u64> = math.row_minima(matrix.clone())
+        let brute_rows: Vec<u64> = brute_row_minima(matrix.clone())
+        assert smawk_rows == brute_rows
+        let smawk_cols: Vec<u64> = math.column_minima(matrix.clone())
+        let brute_cols: Vec<u64> = brute_column_minima(matrix)
+        assert smawk_cols == brute_cols
+    }
+    // Ties resolve to the smallest index (upstream contract).
+    let tied: Vec<Vec<i64>> = [
+        [1, 1, 5, 5],
+        [2, 2, 4, 4],
+        [3, 3, 3, 3],
+    ]
+    assert math.row_minima(tied.clone()) == [0u64, 0u64, 0u64]
+    let tied_cols: Vec<u64> = math.column_minima(tied.clone())
+    assert tied_cols == [0u64, 0u64, 2u64, 2u64]
+    assert tied_cols == brute_column_minima(tied)
+}
+
+test "smawk handles empty matrices without trapping" {
+    let no_rows: Vec<Vec<i64>> = []
+    assert math.row_minima(no_rows).len() == 0
+    let no_rows2: Vec<Vec<i64>> = []
+    assert math.column_minima(no_rows2).len() == 0
+    let no_cols: Vec<Vec<i64>> = [Vec.new<i64>(), Vec.new<i64>()]
+    assert math.row_minima(no_cols.clone()).len() == 0
+    assert math.column_minima(no_cols).len() == 0
+}
+
+priv fn rel_close(a: f64, b: f64, tol: f64) -> bool {
+    let scale: f64 = if a.abs() > b.abs() { a.abs() } else { b.abs() }
+    (a - b).abs() <= tol * scale
+}
+
+test "ddsketch upstream quartiles, negative quartiles and simple quantile" {
+    let .Ok(dd) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    for i in 1..5 {
+        dd.add(i.to_f64())
+    }
+    assert dd.count() == 4
+    // Upstream test_quartiles: {1, 2, 3, 4} with alpha = 0.01.
+    let qs: [f64; 10] = [0.0, 0.25, 0.33, 0.34, 0.5, 0.66, 0.67, 0.75, 0.99, 1.0]
+    let vals: [f64; 10] = [1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0, 4.0]
+    for k in 0..10 {
+        assert rel_close(dd.quantile(qs[k]), vals[k], 0.01)
+    }
+
+    // Upstream test_neg_quartiles: {-1, -2, -3, -4} with alpha = 0.01.
+    let .Ok(neg) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    for i in 1..5 {
+        neg.add(-i.to_f64())
+    }
+    assert rel_close(neg.quantile(0.0), -4.0, 0.01)
+    assert rel_close(neg.quantile(0.25), -4.0, 0.01)
+    assert rel_close(neg.quantile(0.5), -3.0, 0.01)
+    assert rel_close(neg.quantile(0.75), -2.0, 0.01)
+    assert rel_close(neg.quantile(1.0), -1.0, 0.01)
+
+    // Upstream test_simple_quantile: 1..=100, 95th percentile.
+    let .Ok(simple) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    for i in 1..101 {
+        simple.add(i.to_f64())
+    }
+    assert simple.quantile(0.95).ceil() == 95.0
+}
+
+test "ddsketch quantiles are monotonic and every rank is within relative error" {
+    let .Ok(dd) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    for i in 1..201 {
+        dd.add(i.to_f64())
+    }
+    assert dd.count() == 200
+    let prev: f64 = -1.0
+    for k in 1..21 {
+        let q: f64 = k.to_f64() / 20.0
+        let v: f64 = dd.quantile(q)
+        assert v >= prev
+        prev = v
+        // The exact value of the rank DDSketch selects is (rank + 1) for values 1..200.
+        let rank: u64 = (q * 199.0).to_u64()
+        let exact: f64 = (rank + 1).to_f64()
+        assert rel_close(v, exact, 0.01 + 1.0e-12)
+    }
+    // A zero observation lands in the zero bucket and counts.
+    let .Ok(with_zero) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    with_zero.add(0.0)
+    with_zero.add(1.0)
+    assert with_zero.count() == 2
+    assert with_zero.quantile(0.0) == 0.0
+    assert with_zero.quantile(0.5) == 0.0
+}
+
+test "ddsketch merge sums counts and rejects mismatched configs" {
+    let .Ok(a) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    let .Ok(b) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    for i in 1..5 {
+        a.add(i.to_f64())
+    }
+    for i in 5..9 {
+        b.add(i.to_f64())
+    }
+    assert a.count() == 4 && b.count() == 4
+    a.merge(b)?
+    assert a.count() == 8
+    assert rel_close(a.quantile(0.5), 4.0, 0.01)
+    assert rel_close(a.quantile(1.0), 8.0, 0.01)
+
+    let .Ok(other) = try math.DDSketch.new(0.05) else {
+        assert false
+        return
+    }
+    let merged: Result<(), math.Error> = try a.merge(other)
+    assert merged.is_err()
+}
+
+test "ddsketch empty quantile and invalid relative accuracy" {
+    // Upstream test_empty_sketch behavior, adapted to the f64 quantile contract.
+    let .Ok(empty) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    assert empty.count() == 0
+    assert empty.quantile(0.98).is_nan()
+    assert empty.quantile(0.0).is_nan()
+    assert empty.quantile(1.0).is_nan()
+    // Out-of-range quantiles are NaN.
+    let .Ok(nonempty) = try math.DDSketch.new(0.01) else {
+        assert false
+        return
+    }
+    nonempty.add(1.0)
+    assert nonempty.quantile(-1.01).is_nan()
+    assert nonempty.quantile(1.01).is_nan()
+    // Upstream default alpha range is (0, 1).
+    let bad: [f64; 4] = [0.0, 1.0, -0.1, 1.5]
+    for i in 0..4 {
+        let created: Result<math.DDSketch, math.Error> = try math.DDSketch.new(bad[i])
+        assert created.is_err()
+    }
+}
+
+
+test "rand_distr fixed-seed samples are deterministic" {
+    let r1: std.rand.Rng = std.rand.seeded(1u64)
+    assert close(math.uniform(mut r1, -2.0, 3.0), 0.8328078758614046)
+    assert close(math.uniform(mut r1, -2.0, 3.0), 1.7289087863135055)
+    assert close(math.uniform(mut r1, -2.0, 3.0), 2.855013767933981)
+
+    let r2: std.rand.Rng = std.rand.seeded(2u64)
+    assert close(math.normal(mut r2, 1.0, 2.0), 2.0944293343506346)
+    assert close(math.normal(mut r2, 1.0, 2.0), 2.02576516861866)
+    assert close(math.normal(mut r2, 1.0, 2.0), -1.6354292755172595)
+
+    let r3: std.rand.Rng = std.rand.seeded(3u64)
+    assert close(math.exponential(mut r3, 2.0), 1.0881950263565967)
+    assert close(math.exponential(mut r3, 2.0), 0.17812786334492298)
+    assert close(math.exponential(mut r3, 2.0), 0.2447158224007825)
+
+    let r4: std.rand.Rng = std.rand.seeded(4u64)
+    assert !math.bernoulli(mut r4, 0.3)
+    assert !math.bernoulli(mut r4, 0.3)
+    assert !math.bernoulli(mut r4, 0.3)
+    assert !math.bernoulli(mut r4, 0.3)
+    assert !math.bernoulli(mut r4, 0.3)
+
+    let r5: std.rand.Rng = std.rand.seeded(5u64)
+    assert math.poisson(mut r5, 3.0) == 3u64
+    assert math.poisson(mut r5, 3.0) == 3u64
+    assert math.poisson(mut r5, 3.0) == 3u64
+    assert math.poisson(mut r5, 3.0) == 6u64
+    assert math.poisson(mut r5, 3.0) == 3u64
+
+    let r6: std.rand.Rng = std.rand.seeded(6u64)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 8.40246953190288)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 1.5726921508719591)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 2.1498331414754093)
+
+    let r7: std.rand.Rng = std.rand.seeded(7u64)
+    assert close(math.gamma(mut r7, 0.5, 2.0), 0.7626365696820611)
+    assert close(math.gamma(mut r7, 0.5, 2.0), 0.18650583101796392)
+
+    // lambda == 0 yields positive infinity, matching upstream Exp(0).
+    let r8: std.rand.Rng = std.rand.seeded(8u64)
+    assert math.exponential(mut r8, 0.0) == std.f64.INFINITY
+
+    // Gamma(shape = 1, scale) takes the exact exponential(1/scale) path.
+    let r9: std.rand.Rng = std.rand.seeded(9u64)
+    let g1: f64 = math.gamma(mut r9, 1.0, 2.5)
+    let r10: std.rand.Rng = std.rand.seeded(9u64)
+    let e1: f64 = math.exponential(mut r10, 1.0 / 2.5)
+    assert g1 == e1
+}
+
+test "rand_distr ranges and 1000-draw sample means" {
+    let rng: std.rand.Rng = std.rand.seeded(42u64)
+    let sum_u: f64 = 0.0
+    let sum_n: f64 = 0.0
+    let sum_e: f64 = 0.0
+    let sum_p: f64 = 0.0
+    let sum_g: f64 = 0.0
+    let sum_g_small: f64 = 0.0
+    let hits: u64 = 0
+    for _ in 0..1000 {
+        let u: f64 = math.uniform(mut rng, 0.0, 1.0)
+        assert u >= 0.0 && u < 1.0
+        sum_u += u
+        let n: f64 = math.normal(mut rng, 2.0, 3.0)
+        assert n.is_finite()
+        sum_n += n
+        let e: f64 = math.exponential(mut rng, 2.0)
+        assert e > 0.0
+        sum_e += e
+        if math.bernoulli(mut rng, 0.25) {
+            hits += 1
+        }
+        let k: u64 = math.poisson(mut rng, 3.0)
+        assert k < 100u64
+        sum_p += k.to_f64()
+        let g: f64 = math.gamma(mut rng, 2.0, 3.0)
+        assert g > 0.0
+        sum_g += g
+        let gs: f64 = math.gamma(mut rng, 0.5, 2.0)
+        assert gs > 0.0
+        sum_g_small += gs
+    }
+    let n_draws: f64 = 1000.0
+    // Means: uniform (0+1)/2 = 0.5, normal 2, exponential 1/2, Poisson 3, gamma 2*3 = 6,
+    // gamma small 0.5*2 = 1, Bernoulli 0.25.
+    assert (sum_u / n_draws - 0.5).abs() < 0.02
+    assert (sum_n / n_draws - 2.0).abs() < 0.5
+    assert (sum_e / n_draws - 0.5).abs() < 0.1
+    assert (sum_p / n_draws - 3.0).abs() < 0.3
+    assert (sum_g / n_draws - 6.0).abs() < 0.6
+    assert (sum_g_small / n_draws - 1.0).abs() < 0.15
+    let hit_rate: f64 = hits.to_f64() / n_draws
+    assert (hit_rate - 0.25).abs() < 0.05
+    // Bernoulli endpoints are exact and do not need a draw.
+    let r0: std.rand.Rng = std.rand.seeded(123u64)
+    for _ in 0..100 {
+        assert !math.bernoulli(mut r0, 0.0)
+    }
+    for _ in 0..100 {
+        assert math.bernoulli(mut r0, 1.0)
+    }
+}
+
+test "rand_distr invalid parameters return documented sentinels" {
+    let r: std.rand.Rng = std.rand.seeded(1u64)
+    let neg: f64 = [-1.0f64][0]
+    let zero: f64 = [0.0f64][0]
+    let one: f64 = [1.0f64][0]
+    let five: f64 = [5.0f64][0]
+    let inf: f64 = [std.f64.INFINITY][0]
+    let nan: f64 = [std.f64.NAN][0]
+
+    assert math.uniform(mut r, five, one).is_nan()
+    assert math.uniform(mut r, one, one).is_nan()
+    assert math.uniform(mut r, zero, inf).is_nan()
+    assert math.uniform(mut r, nan, one).is_nan()
+
+    assert math.normal(mut r, zero, neg).is_nan()
+    assert math.normal(mut r, zero, inf).is_nan()
+    assert math.normal(mut r, zero, nan).is_nan()
+
+    assert math.exponential(mut r, neg).is_nan()
+    assert math.exponential(mut r, inf).is_nan()
+    assert math.exponential(mut r, nan).is_nan()
+
+    assert !math.bernoulli(mut r, neg)
+    assert !math.bernoulli(mut r, nan)
+    assert math.bernoulli(mut r, [1.5f64][0])
+
+    assert math.poisson(mut r, zero) == 0u64
+    assert math.poisson(mut r, neg) == 0u64
+    assert math.poisson(mut r, inf) == 0u64
+
+    assert math.gamma(mut r, zero, one).is_nan()
+    assert math.gamma(mut r, one, zero).is_nan()
+    assert math.gamma(mut r, one, neg).is_nan()
+    assert math.gamma(mut r, inf, one).is_nan()
+}

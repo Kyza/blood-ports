@@ -1,0 +1,13 @@
+/// `math`: dependency-free numeric helpers ported from pure-logic Rust crates.
+///
+/// - `Complex` (num-complex 0.4.6, MIT OR Apache-2.0)
+/// - `row_minima` / `column_minima` (smawk 0.3.3, MIT)
+/// - `DDSketch` (sketches-ddsketch 0.4.2, Apache-2.0)
+/// - `uniform`, `normal`, `exponential`, `bernoulli`, `poisson`, `gamma` (rand_distr 0.6.0, MIT OR Apache-2.0)
+///
+/// Pure Blood (`caps: []`), no FFI, no dependencies beyond `std`.
+Package {
+    name: "math"
+    src: "."
+    caps: []
+}
