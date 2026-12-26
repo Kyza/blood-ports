@@ -59,7 +59,7 @@ priv fn ends_with_pair(s: str, a: str, b: str) -> bool {
 /// First `keep` bytes of `s` followed by `repl`.
 priv fn replace_tail(s: str, keep: u64, repl: str) -> str {
     let out: str = s[..keep].clone()
-    out.push(repl.clone())
+    out.push(repl)
     out
 }
 
