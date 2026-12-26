@@ -1,0 +1,116 @@
+// POSIX shell-like word splitting for the `text` package.
+//
+// Ported from shlex 2.0.1 (MIT OR Apache-2.0), Copyright 2015 Nicholas Allegra (comex).
+namespace text
+
+/// Parses the body of a double-quoted string starting just after the opening quote.
+priv fn shlex_double(input: [u8], start: u64, mut norm: Vec<u8>) -> Option<u64> {
+    let i: u64 = start
+    let n: u64 = input.len()
+    while i < n {
+        let c: u8 = input[i]
+        if c == '\\' {
+            if i + 1u64 >= n {
+                return .None
+            }
+            let c3: u8 = input[i + 1u64]
+            if c3 == '$' || c3 == '`' || c3 == '"' || c3 == '\\' {
+                norm.push(c3)
+                i += 2u64
+            } else if c3 == '\n' {
+                i += 2u64
+            } else {
+                norm.push('\\')
+                norm.push(c3)
+                i += 2u64
+            }
+        } else if c == '"' {
+            return .Some(i + 1u64)
+        } else {
+            norm.push(c)
+            i += 1u64
+        }
+    }
+    .None
+}
+
+/// Parses the body of a single-quoted string starting just after the opening quote.
+priv fn shlex_single(input: [u8], start: u64, mut norm: Vec<u8>) -> Option<u64> {
+    let i: u64 = start
+    let n: u64 = input.len()
+    while i < n {
+        let c: u8 = input[i]
+        if c == '\'' {
+            return .Some(i + 1u64)
+        }
+        norm.push(c)
+        i += 1u64
+    }
+    .None
+}
+
+/// Splits a byte string with POSIX shell word-splitting rules: whitespace separates
+/// words, `#` starts a comment outside a word, single quotes are literal, double
+/// quotes honour `\$`, `\``, `\"`, `\\` and backslash-newline, and an unquoted
+/// backslash escapes the next byte (dropping a newline).
+/// Returns `.None` on an unclosed quote or a trailing backslash.
+pub fn split_bytes(input: [u8]) -> Option<Vec<Vec<u8>>> {
+    let words: Vec<Vec<u8>> = []
+    let n: u64 = input.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c: u8 = input[i]
+        if c == ' ' || c == '\t' || c == '\n' {
+            i += 1u64
+            continue
+        }
+        if c == '#' {
+            while i < n && input[i] != '\n' {
+                i += 1u64
+            }
+            continue
+        }
+        let word: Vec<u8> = []
+        while i < n {
+            let ch: u8 = input[i]
+            if ch == ' ' || ch == '\t' || ch == '\n' {
+                i += 1u64
+                break
+            } else if ch == '"' {
+                i = shlex_double(input, i + 1u64, mut word)?
+            } else if ch == '\'' {
+                i = shlex_single(input, i + 1u64, mut word)?
+            } else if ch == '\\' {
+                if i + 1u64 >= n {
+                    return .None
+                }
+                i += 1u64
+                let c2: u8 = input[i]
+                if c2 != '\n' {
+                    word.push(c2)
+                }
+                i += 1u64
+            } else {
+                word.push(ch)
+                i += 1u64
+            }
+        }
+        words.push(word)
+    }
+    .Some(words)
+}
+
+/// Splits a UTF-8 string with POSIX shell word-splitting rules.
+/// Returns `.None` on an unclosed quote or a trailing backslash.
+pub fn split(input: str) -> Option<Vec<str>> {
+    let bytes: [u8] = input
+    let raw: Vec<Vec<u8>> = split_bytes(bytes)?
+    let out: Vec<str> = []
+    for w in raw {
+        let s: str = std.text.from_utf8_slice(w) catch {
+            std.Malformed { .. } => return .None
+        }
+        out.push(s)
+    }
+    .Some(out)
+}

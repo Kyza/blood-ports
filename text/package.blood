@@ -1,0 +1,11 @@
+/// `text`: dependency-free text utilities ported from crates.io crates.
+///
+/// Sources: heck 0.5.0 (MIT OR Apache-2.0), convert_case 0.12.0 (MIT),
+/// Inflector 0.11.4 (BSD-2-Clause), strsim 0.11.1 (MIT), shlex 2.0.1 (MIT OR Apache-2.0),
+/// mime 0.3.18 (MIT OR Apache-2.0), email_address 0.3.1 (MIT OR Apache-2.0),
+/// textwrap 0.16.4 (MIT), unindent 0.2.5 (MIT OR Apache-2.0), comfy-table 8.0.1 (MIT).
+Package {
+    name: "text"
+    src: "."
+    caps: []
+}

@@ -1,0 +1,266 @@
+// String similarity metrics for the `text` package.
+//
+// Ported from strsim 0.11.1 (MIT), Copyright (c) 2015 Danny Guo, Titus Wormer, Fredrik
+// Röbergh, Dominik Brämer, et al. Operates on Unicode scalars like the upstream crate.
+namespace text
+
+/// Hamming distance: number of positions where the scalars differ.
+/// Returns `.None` when the inputs have different scalar lengths.
+pub fn hamming(a: str, b: str) -> Option<u64> {
+    let ca: Vec<u32> = chars_of(a)
+    let cb: Vec<u32> = chars_of(b)
+    if ca.len() != cb.len() {
+        return .None
+    }
+    let count: u64 = 0u64
+    for i in 0..ca.len() {
+        if ca[i] != cb[i] {
+            count += 1u64
+        }
+    }
+    .Some(count)
+}
+
+/// Levenshtein edit distance (insertions, deletions, substitutions).
+pub fn levenshtein(a: str, b: str) -> u64 {
+    let ca: Vec<u32> = chars_of(a)
+    let cb: Vec<u32> = chars_of(b)
+    let b_len: u64 = cb.len()
+    let cache: Vec<u64> = []
+    for j in 1..b_len + 1u64 {
+        cache.push(j)
+    }
+    let result: u64 = b_len
+    for i in 0..ca.len() {
+        result = i + 1u64
+        let distance_b: u64 = i
+        for j in 0..b_len {
+            let cost: u64 = if ca[i] != cb[j] { 1u64 } else { 0u64 }
+            let distance_a: u64 = distance_b + cost
+            distance_b = cache[j]
+            result = min_u64(result + 1u64, min_u64(distance_a, distance_b + 1u64))
+            cache[j] = result
+        }
+    }
+    result
+}
+
+/// Optimal string alignment (restricted Damerau-Levenshtein) distance.
+pub fn osa_distance(a: str, b: str) -> u64 {
+    let ca: Vec<u32> = chars_of(a)
+    let cb: Vec<u32> = chars_of(b)
+    let b_len: u64 = cb.len()
+    let prev_two: Vec<u64> = []
+    let prev: Vec<u64> = []
+    let curr: Vec<u64> = []
+    for k in 0..b_len + 1u64 {
+        prev_two.push(k)
+        prev.push(k)
+        curr.push(0u64)
+    }
+    let prev_a: u32 = 0x10FFFFu32
+    let prev_b: u32 = 0x10FFFFu32
+    for i in 0..ca.len() {
+        curr[0] = i + 1u64
+        for j in 0..b_len {
+            let cost: u64 = if ca[i] != cb[j] { 1u64 } else { 0u64 }
+            let val: u64 = min_u64(
+                curr[j] + 1u64,
+                min_u64(prev[j + 1u64] + 1u64, prev[j] + cost),
+            )
+            if i > 0u64 && j > 0u64 && ca[i] != cb[j] && ca[i] == prev_b && cb[j] == prev_a {
+                val = min_u64(val, prev_two[j - 1u64] + 1u64)
+            }
+            curr[j + 1u64] = val
+            prev_b = cb[j]
+        }
+        let old_two: Vec<u64> = prev_two
+        prev_two = prev
+        prev = curr
+        curr = old_two
+        prev_a = ca[i]
+    }
+    prev[b_len]
+}
+
+/// Unrestricted Damerau-Levenshtein distance.
+pub fn damerau_levenshtein(a: str, b: str) -> u64 {
+    let ca: Vec<u32> = chars_of(a)
+    let cb: Vec<u32> = chars_of(b)
+    let a_len: u64 = ca.len()
+    let b_len: u64 = cb.len()
+    if a_len == 0u64 {
+        return b_len
+    }
+    if b_len == 0u64 {
+        return a_len
+    }
+    let width: u64 = a_len + 2u64
+    let size: u64 = (a_len + 2u64) * (b_len + 2u64)
+    let distances: Vec<u64> = []
+    for _ in 0..size {
+        distances.push(0u64)
+    }
+    let max_distance: u64 = a_len + b_len
+    distances[0] = max_distance
+    for i in 0..a_len + 1u64 {
+        distances[i + 1u64] = max_distance
+        distances[width + i + 1u64] = i
+    }
+    for j in 0..b_len + 1u64 {
+        distances[(j + 1u64) * width] = max_distance
+        distances[(j + 1u64) * width + 1u64] = j
+    }
+    let elems: Map<u32, u64> = Map.new()
+    for i in 1..a_len + 1u64 {
+        let db: u64 = 0u64
+        for j in 1..b_len + 1u64 {
+            let k: u64 = elems.lookup(cb[j - 1u64]) ?? 0u64
+            let insertion_cost: u64 = distances[(j + 1u64) * width + i] + 1u64
+            let deletion_cost: u64 = distances[j * width + i + 1u64] + 1u64
+            let transposition_cost: u64 = distances[db * width + k] + (i - k - 1u64) + 1u64
+                + (j - db - 1u64)
+            let substitution_cost: u64 = distances[j * width + i] + 1u64
+            if ca[i - 1u64] == cb[j - 1u64] {
+                db = j
+                distances[(j + 1u64) * width + i + 1u64] = min_u64(
+                    min_u64(substitution_cost - 1u64, insertion_cost),
+                    min_u64(deletion_cost, transposition_cost),
+                )
+            } else {
+                distances[(j + 1u64) * width + i + 1u64] = min_u64(
+                    min_u64(substitution_cost, insertion_cost),
+                    min_u64(deletion_cost, transposition_cost),
+                )
+            }
+        }
+        elems.insert(ca[i - 1u64], i)
+    }
+    distances[(b_len + 1u64) * width + a_len + 1u64]
+}
+
+/// Jaro similarity in `0.0..=1.0`.
+pub fn jaro(a: str, b: str) -> f64 {
+    let ca: Vec<u32> = chars_of(a)
+    let cb: Vec<u32> = chars_of(b)
+    let a_len: u64 = ca.len()
+    let b_len: u64 = cb.len()
+    if a_len == 0u64 && b_len == 0u64 {
+        return 1.0
+    }
+    if a_len == 0u64 || b_len == 0u64 {
+        return 0.0
+    }
+    let raw_range: u64 = max_u64(a_len, b_len) / 2u64
+    let search_range: u64 = if raw_range > 0u64 { raw_range - 1u64 } else { 0u64 }
+    let a_flags: Vec<bool> = []
+    let b_flags: Vec<bool> = []
+    for _ in 0..a_len {
+        a_flags.push(false)
+    }
+    for _ in 0..b_len {
+        b_flags.push(false)
+    }
+    let matches: u64 = 0u64
+    for i in 0..a_len {
+        let min_bound: u64 = if i > search_range { i - search_range } else { 0u64 }
+        let max_bound: u64 = min_u64(b_len, i + search_range + 1u64)
+        for j in 0..max_bound {
+            if j >= min_bound && ca[i] == cb[j] && !b_flags[j] {
+                a_flags[i] = true
+                b_flags[j] = true
+                matches += 1u64
+                break
+            }
+        }
+    }
+    let transpositions: u64 = 0u64
+    if matches != 0u64 {
+        let bi: u64 = 0u64
+        for ai in 0..a_len {
+            if a_flags[ai] {
+                while bi < b_len {
+                    let bf: bool = b_flags[bi]
+                    let bch: u32 = cb[bi]
+                    bi += 1u64
+                    if !bf {
+                        continue
+                    }
+                    if ca[ai] != bch {
+                        transpositions += 1u64
+                    }
+                    break
+                }
+            }
+        }
+    }
+    let half: u64 = transpositions / 2u64
+    if matches == 0u64 {
+        0.0
+    } else {
+        ((matches.to_f64() / a_len.to_f64())
+            + (matches.to_f64() / b_len.to_f64())
+            + ((matches - half).to_f64() / matches.to_f64()))
+            / 3.0
+    }
+}
+
+/// Jaro-Winkler similarity in `0.0..=1.0`.
+pub fn jaro_winkler(a: str, b: str) -> f64 {
+    let sim: f64 = jaro(a, b)
+    if sim > 0.7 {
+        let ca: Vec<u32> = chars_of(a)
+        let cb: Vec<u32> = chars_of(b)
+        let lim: u64 = min_u64(min_u64(ca.len(), cb.len()), 4u64)
+        let prefix: u64 = 0u64
+        for i in 0..lim {
+            if ca[i] != cb[i] {
+                break
+            }
+            prefix += 1u64
+        }
+        sim + 0.1 * prefix.to_f64() * (1.0 - sim)
+    } else {
+        sim
+    }
+}
+
+priv fn strip_whitespace(s: str) -> str {
+    let out: str = ""
+    for c in s.chars() {
+        if !std.text.is_whitespace(c) {
+            out.push(std.text.from_scalar(c.to_u64().to_u32()))
+        }
+    }
+    out
+}
+
+/// Sørensen-Dice similarity using character bigrams (whitespace ignored).
+pub fn sorensen_dice(a: str, b: str) -> f64 {
+    let sa: str = strip_whitespace(a)
+    let sb: str = strip_whitespace(b)
+    if sa == sb {
+        return 1.0
+    }
+    let ca: Vec<u32> = chars_of(sa)
+    let cb: Vec<u32> = chars_of(sb)
+    if ca.len() < 2u64 || cb.len() < 2u64 {
+        return 0.0
+    }
+    let a_bigrams: Map<u64, u64> = Map.new()
+    for i in 0..ca.len() - 1u64 {
+        let key: u64 = (ca[i].to_u64() << 32u64) | ca[i + 1u64].to_u64()
+        let prev: u64 = a_bigrams.lookup(key) ?? 0u64
+        a_bigrams.insert(key, prev + 1u64)
+    }
+    let intersection: u64 = 0u64
+    for i in 0..cb.len() - 1u64 {
+        let key: u64 = (cb[i].to_u64() << 32u64) | cb[i + 1u64].to_u64()
+        let prev: u64 = a_bigrams.lookup(key) ?? 0u64
+        if prev > 0u64 {
+            a_bigrams.insert(key, prev - 1u64)
+            intersection += 1u64
+        }
+    }
+    (2u64 * intersection).to_f64() / (ca.len() + cb.len() - 2u64).to_f64()
+}

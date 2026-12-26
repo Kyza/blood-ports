@@ -1,0 +1,683 @@
+// Tests for the `text` package.
+//
+// Test vectors adapted from heck 0.5.0 (MIT OR Apache-2.0), convert_case 0.12.0 (MIT),
+// Inflector 0.11.4 (BSD-2-Clause), strsim 0.11.1 (MIT), shlex 2.0.1 (MIT OR Apache-2.0),
+// mime 0.3.18 (MIT OR Apache-2.0), email_address 0.3.1 (MIT OR Apache-2.0),
+// textwrap 0.16.4 (MIT), unindent 0.2.5 (MIT OR Apache-2.0) and comfy-table 8.0.1 (MIT).
+namespace text.tests
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+priv fn near(a: f64, b: f64) -> bool {
+    let d: f64 = a - b
+    let ad: f64 = if d < 0.0 { 0.0 - d } else { d }
+    ad < 0.001
+}
+
+priv fn shlex_is(input: str, expected: [str]) -> bool {
+    match text.split(input) {
+        .None => false,
+        .Some(parts) => {
+            if parts.len() != expected.len() {
+                return false
+            }
+            for i in 0..parts.len() {
+                if parts[i] != expected[i] {
+                    return false
+                }
+            }
+            true
+        }
+    }
+}
+
+priv fn shlex_bytes_is(input: [u8], expected: [str]) -> bool {
+    match text.split_bytes(input) {
+        .None => false,
+        .Some(parts) => {
+            if parts.len() != expected.len() {
+                return false
+            }
+            for i in 0..parts.len() {
+                let got: str = std.text.from_utf8_slice(parts[i]) catch {
+                    std.Malformed { .. } => return false
+                }
+                if got != expected[i] {
+                    return false
+                }
+            }
+            true
+        }
+    }
+}
+
+priv fn mime_err_kind(s: str) -> text.ErrorKind {
+    let .Err(e) = try text.Mime.parse(s) else {
+        assert false
+        return .InvalidToken
+    }
+    e.kind
+}
+
+priv fn email_err_kind(s: str) -> text.ErrorKind {
+    let .Err(e) = try text.EmailAddress.parse(s) else {
+        assert false
+        return .InvalidCharacter
+    }
+    e.kind
+}
+
+priv fn email_ok_str(s: str) -> str {
+    let .Ok(e) = try text.EmailAddress.parse(s) else {
+        assert false
+        return ""
+    }
+    text.to_str(e)
+}
+
+// ---------------------------------------------------------------------------
+// case: heck + convert_case + Inflector
+// ---------------------------------------------------------------------------
+
+test "case: heck word boundaries and all cases" {
+    assert text.split_words("user_id") == ["user", "id"]
+    assert text.split_words("HTTPServer") == ["HTTP", "Server"]
+    assert text.split_words("XMLHttpRequest") == ["XML", "Http", "Request"]
+    assert text.split_words("my-first_file") == ["my", "first", "file"]
+    assert text.to_snake("XMLHttpRequest") == "xml_http_request"
+    assert text.to_snake("user_id") == "user_id"
+    assert text.to_kebab("my-first_file") == "my-first-file"
+    assert text.to_pascal("HTTPServer") == "HttpServer"
+    assert text.to_camel("XMLHttpRequest") == "xmlHttpRequest"
+    assert text.to_screaming_snake("fooBar") == "FOO_BAR"
+    assert text.to_title("XMLHttpRequest") == "Xml Http Request"
+    assert text.to_train("XMLHttpRequest") == "Xml-Http-Request"
+    assert text.to_sentence("fooBar") == "Foo bar"
+    assert text.to_upper("My variable NAME") == "MY VARIABLE NAME"
+    assert text.to_lower("My variable NAME") == "my variable name"
+    assert text.to_case("camelCase", .Snake) == "camel_case"
+    assert text.to_case("camelCase", .Pascal) == "CamelCase"
+    assert text.to_case("camelCase", .ScreamingSnake) == "CAMEL_CASE"
+    assert text.to_case("camelCase", .Kebab) == "camel-case"
+    assert text.to_case("camelCase", .Camel) == "camelCase"
+    assert text.to_case("camelCase", .Title) == "Camel Case"
+    assert text.to_case("camelCase", .Train) == "Camel-Case"
+    assert text.to_case("camelCase", .Sentence) == "Camel case"
+    assert text.to_case("camelCase", .Upper) == "CAMEL CASE"
+    assert text.to_case("camelCase", .Lower) == "camel case"
+}
+
+test "case: heck upstream vectors" {
+    assert text.to_snake("This is Human case.") == "this_is_human_case"
+    assert text.to_snake("MixedUP CamelCase, with some Spaces") == "mixed_up_camel_case_with_some_spaces"
+    assert text.to_snake("XΣXΣ baﬄe") == "xσxς_baﬄe"
+    assert text.to_snake("FIELD_NAME11") == "field_name11"
+    assert text.to_snake("99BOTTLES") == "99bottles"
+    assert text.to_snake("abc123DEf456") == "abc123_d_ef456"
+    assert text.to_snake("ABcDE") == "a_bc_de"
+    assert text.to_title("We have always lived in slums and holes in the wall.") == "We Have Always Lived In Slums And Holes In The Wall"
+    assert text.to_pascal("XΣXΣ baﬄe") == "XσxςBaﬄe"
+    assert text.to_kebab("XMLHttpRequest") == "xml-http-request"
+}
+
+test "pluralize: Inflector rule vectors" {
+    assert text.pluralize("box") == "boxes"
+    assert text.pluralize("boxes") == "boxes"
+    assert text.pluralize("crate") == "crates"
+    assert text.pluralize("geometry") == "geometries"
+    assert text.pluralize("ox") == "oxen"
+    assert text.pluralize("woman") == "women"
+    assert text.pluralize("test") == "tests"
+    assert text.pluralize("axis") == "axes"
+    assert text.pluralize("knife") == "knives"
+    assert text.pluralize("agendum") == "agenda"
+    assert text.pluralize("elf") == "elves"
+    assert text.pluralize("zoology") == "zoology"
+    assert text.pluralize("person") == "people"
+    assert text.pluralize("child") == "children"
+    assert text.pluralize("mouse") == "mice"
+    assert text.pluralize("city") == "cities"
+    assert text.pluralize("matrix") == "matrices"
+    assert text.pluralize("potato") == "potatoes"
+    assert text.pluralize("chinese") == "chinese"
+    assert text.pluralize("sheep") == "sheep"
+    assert text.pluralize("bus") == "buses"
+    assert text.pluralize("alias") == "aliases"
+    assert text.pluralize("status") == "statuses"
+    assert text.pluralize("quiz") == "quizzes"
+    assert text.pluralize("wolf") == "wolves"
+    assert text.pluralize("leaf") == "leaves"
+}
+
+test "singularize: Inflector rule vectors" {
+    assert text.singularize("boxes") == "box"
+    assert text.singularize("crates") == "crate"
+    assert text.singularize("glasses") == "glass"
+    assert text.singularize("glass") == "glass"
+    assert text.singularize("access") == "access"
+    assert text.singularize("witches") == "witch"
+    assert text.singularize("dishes") == "dish"
+    assert text.singularize("replies") == "reply"
+    assert text.singularize("ladies") == "lady"
+    assert text.singularize("soliloquies") == "soliloquy"
+    assert text.singularize("oxen") == "ox"
+    assert text.singularize("potatoes") == "potato"
+    assert text.singularize("wolves") == "wolf"
+    assert text.singularize("knives") == "knife"
+    assert text.singularize("leaves") == "leaf"
+    assert text.singularize("matrices") == "matrix"
+    assert text.singularize("databases") == "database"
+    assert text.singularize("people") == "person"
+    assert text.singularize("children") == "child"
+    assert text.singularize("series") == "series"
+    assert text.singularize("news") == "news"
+    assert text.singularize("sheep") == "sheep"
+    assert text.singularize("data") == "datum"
+    assert text.singularize("buses") == "bus"
+    assert text.singularize("statuses") == "status"
+    assert text.singularize("mice") == "mouse"
+}
+
+// ---------------------------------------------------------------------------
+// strsim
+// ---------------------------------------------------------------------------
+
+test "strsim: hamming and levenshtein upstream vectors" {
+    assert text.hamming("hamming", "hammers") == .Some(3u64)
+    assert text.hamming("hamming", "ham") == .None
+    assert text.hamming("", "") == .Some(0u64)
+    assert text.hamming("hamming", "h香mmüng") == .Some(2u64)
+    assert text.hamming("Friedrich Nietzs", "Jean-Paul Sartre") == .Some(14u64)
+    assert text.levenshtein("kitten", "sitting") == 3u64
+    assert text.levenshtein("hello, world", "bye, world") == 5u64
+    assert text.levenshtein("", "sitting") == 7u64
+    assert text.levenshtein("kitten", "") == 6u64
+    assert text.levenshtein("öঙ香", "abc") == 3u64
+    assert text.levenshtein("The quick brown fox jumped over the angry dog.", "Lorem ipsum dolor sit amet, dicta latine an eam.") == 37u64
+}
+
+test "strsim: osa and damerau upstream vectors" {
+    assert text.osa_distance("ca", "abc") == 3u64
+    assert text.osa_distance("ab", "bca") == 3u64
+    assert text.osa_distance("foobar", "ofobar") == 1u64
+    assert text.osa_distance("specter", "spectre") == 1u64
+    assert text.osa_distance("a cat", "an abct") == 4u64
+    assert text.osa_distance("damerau", "aderua") == 3u64
+    assert text.osa_distance("damerau", "aderuaxyz") == 6u64
+    assert text.damerau_levenshtein("ca", "abc") == 2u64
+    assert text.damerau_levenshtein("ab", "bca") == 2u64
+    assert text.damerau_levenshtein("a cat", "an abct") == 3u64
+    assert text.damerau_levenshtein("", "damerau") == 7u64
+    assert text.damerau_levenshtein("damerau", "") == 7u64
+    assert text.damerau_levenshtein("abcdefghijkl", "bacedfgihjlk") == 4u64
+    assert text.damerau_levenshtein("öঙ香", "abc") == 3u64
+}
+
+test "strsim: jaro and jaro-winkler upstream vectors" {
+    assert text.jaro("", "") == 1.0
+    assert text.jaro("", "jaro") == 0.0
+    assert text.jaro("distance", "") == 0.0
+    assert text.jaro("jaro", "jaro") == 1.0
+    assert near(text.jaro("Friedrich Nietzsche", "Jean-Paul Sartre"), 0.392)
+    assert near(text.jaro("martha", "marhta"), 0.944)
+    assert near(text.jaro("dwayne", "duane"), 0.822)
+    assert near(text.jaro("dixon", "dicksonx"), 0.767)
+    assert near(text.jaro("testabctest", "testöঙ香test"), 0.818)
+    assert text.jaro_winkler("", "") == 1.0
+    assert text.jaro_winkler("", "jaro-winkler") == 0.0
+    assert text.jaro_winkler("Jaro-Winkler", "Jaro-Winkler") == 1.0
+    assert near(text.jaro_winkler("cheeseburger", "cheese fries"), 0.866)
+    assert near(text.jaro_winkler("dixon", "dicksonx"), 0.813)
+    assert near(text.jaro_winkler("martha", "marhta"), 0.961)
+    assert near(text.jaro_winkler("Friedrich Nietzsche", "Fran-Paul Sartre"), 0.452)
+    assert near(text.jaro_winkler("thequickbrownfoxjumpedoverx", "thequickbrownfoxjumpedovery"), 0.98519)
+}
+
+test "strsim: sorensen-dice upstream vectors" {
+    assert text.sorensen_dice("", "") == 1.0
+    assert text.sorensen_dice("", "a") == 0.0
+    assert text.sorensen_dice("a", "") == 0.0
+    assert text.sorensen_dice("french", "quebec") == 0.0
+    assert text.sorensen_dice("ferris", "ferris") == 1.0
+    assert near(text.sorensen_dice("feris", "ferris"), 0.8888888888888888)
+    assert near(text.sorensen_dice("healed", "sealed"), 0.8)
+    assert near(text.sorensen_dice("apple event", "apple    event"), 1.0)
+    assert near(text.sorensen_dice("iphone", "iphone x"), 0.90909)
+    assert near(text.sorensen_dice("web applications", "applications of the web"), 0.78788)
+    assert near(text.sorensen_dice("this has one extra word", "this has one word"), 0.77419)
+    assert near(text.sorensen_dice("Olive-green table for sale, in extremely good condition.", "For sale: table in very good  condition, olive green in colour."), 0.60606)
+}
+
+// ---------------------------------------------------------------------------
+// shlex
+// ---------------------------------------------------------------------------
+
+test "shlex: upstream split vectors" {
+    assert shlex_is("foo$$baz", ["foo$$baz"])
+    assert shlex_is("foo baz", ["foo", "baz"])
+    assert shlex_is("foo\"bar\"baz", ["foobarbaz"])
+    assert shlex_is("foo \"bar\"baz", ["foo", "barbaz"])
+    assert shlex_is("   foo \nbar", ["foo", "bar"])
+    assert shlex_is("foo\\\nbar", ["foobar"])
+    assert shlex_is("\"foo\\\nbar\"", ["foobar"])
+    assert shlex_is("'baz\\$$b'", ["baz\\$$b"])
+    assert shlex_is("foo #bar\nbaz", ["foo", "baz"])
+    assert shlex_is("foo #bar", ["foo"])
+    assert shlex_is("foo#bar", ["foo#bar"])
+    assert shlex_is("'\\n'", ["\\n"])
+    assert shlex_is("'\\\\n'", ["\\\\n"])
+    assert shlex_is("", [])
+    assert shlex_is("foo\\ bar", ["foo bar"])
+    assert shlex_is("a \"b c\" 'd e'", ["a", "b c", "d e"])
+}
+
+test "shlex: errors and byte splitting" {
+    assert text.split("'baz\\''") is .None
+    assert text.split("\\") is .None
+    assert text.split("\"\\") is .None
+    assert text.split("'\\") is .None
+    assert text.split("\"") is .None
+    assert text.split("'") is .None
+    assert text.split("foo\"#bar") is .None
+    assert shlex_bytes_is(b"foo \"bar baz\" qux", ["foo", "bar baz", "qux"])
+    assert shlex_bytes_is(b"a\\ b c", ["a b", "c"])
+    assert shlex_bytes_is(b"", [])
+    assert text.split_bytes(b"\"unclosed") is .None
+    assert text.split_bytes(b"tail\\") is .None
+}
+
+// ---------------------------------------------------------------------------
+// mime
+// ---------------------------------------------------------------------------
+
+test "mime: constants and accessors" {
+    let plain: text.Mime = text.text_plain()
+    assert plain.kind() == "text"
+    assert plain.subtype() == "plain"
+    assert plain.suffix() == ""
+    assert plain.essence() == "text/plain"
+    assert plain.to_str() == "text/plain"
+    assert text.kind(plain) == "text"
+    assert text.subtype(plain) == "plain"
+    let bin: text.Mime = text.octet_stream()
+    assert bin.kind() == "application"
+    assert bin.subtype() == "octet-stream"
+    assert bin.essence() == "application/octet-stream"
+    assert bin.to_str() == "application/octet-stream"
+}
+
+test "mime: parsing and parameters" {
+    let m1: text.Mime = text.Mime.parse("TEXT/PLAIN") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m1.kind() == "text"
+    assert m1.subtype() == "plain"
+    assert m1.essence() == "text/plain"
+    assert m1.to_str() == "text/plain"
+
+    let m2: text.Mime = text.Mime.parse("text/plain; charset=UTF-8") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m2.essence() == "text/plain"
+    assert m2.to_str() == "text/plain; charset=utf-8"
+    assert m2.param("charset") == .Some("utf-8")
+
+    let m3: text.Mime = text.Mime.parse("multipart/form-data; boundary=ABCDEFG") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m3.kind() == "multipart"
+    assert m3.subtype() == "form-data"
+    assert m3.essence() == "multipart/form-data"
+    assert m3.to_str() == "multipart/form-data; boundary=ABCDEFG"
+    assert m3.param("boundary") == .Some("ABCDEFG")
+    assert m3.param("missing") is .None
+
+    let svg: text.Mime = text.Mime.parse("image/svg+xml") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert svg.kind() == "image"
+    assert svg.subtype() == "svg"
+    assert svg.suffix() == "xml"
+    assert svg.essence() == "image/svg+xml"
+    assert svg.to_str() == "image/svg+xml"
+
+    let star: text.Mime = text.Mime.parse("*/*") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert star.essence() == "*/*"
+
+    let quoted: text.Mime = text.Mime.parse("text/html; charset=\"UTF-8\"") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert quoted.to_str() == "text/html; charset=utf-8"
+
+    let alias: text.Mime = text.parse("application/json") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert alias.essence() == "application/json"
+    assert (try text.parse_mime("application/json")) is .Ok(_)
+
+    // Free accessor aliases mirror the methods.
+    assert text.kind(m1) == "text"
+    assert text.subtype(m1) == "plain"
+    assert text.suffix(svg) == "xml"
+    assert text.essence(m1) == "text/plain"
+    assert text.param(m2, "charset") == .Some("utf-8")
+
+    // Upstream mime vectors: empty parameter list, mixed case params, quoted charset.
+    let m4: text.Mime = text.Mime.parse("text/event-stream; ") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m4.essence() == "text/event-stream"
+    let m5: text.Mime = text.Mime.parse("TEXT/PLAIN; CHARSET=UTF-8; FOO=BAR") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m5.to_str() == "text/plain; charset=utf-8; foo=BAR"
+    let m6: text.Mime = text.Mime.parse("text/plain;charset=\"utf-8\"; foo=bar") catch {
+        text.Error { .. } => {
+            assert false
+            text.text_plain()
+        }
+    }
+    assert m6.to_str() == "text/plain; charset=utf-8; foo=bar"
+}
+
+test "mime: rejects empty and invalid tokens" {
+    assert mime_err_kind("") == .MissingSlash
+    assert mime_err_kind("text") == .MissingSlash
+    assert mime_err_kind("text/") == .InvalidToken
+    assert mime_err_kind("/plain") == .InvalidToken
+    assert mime_err_kind("te xt/plain") == .InvalidToken
+    assert mime_err_kind("text/plain ") == .InvalidToken
+    assert mime_err_kind("text/plain; charset") == .MissingEqual
+    assert mime_err_kind("text/plain; =utf-8") == .InvalidToken
+    assert mime_err_kind("text/plain; charset=") == .InvalidToken
+    assert mime_err_kind("text/plain; charset=\"utf-8") == .MissingQuote
+    assert mime_err_kind("text/plain; charset=\"\"") == .InvalidToken
+    assert mime_err_kind("text/plain; charset=utf-8 junk") == .InvalidToken
+    assert (try text.Mime.parse("text")) is .Err(_)
+}
+
+// ---------------------------------------------------------------------------
+// email
+// ---------------------------------------------------------------------------
+
+test "email: upstream valid examples" {
+    assert text.is_valid("simple@example.com")
+    assert text.is_valid("very.common@example.com")
+    assert text.is_valid("disposable.style.email.with+symbol@example.com")
+    assert text.is_valid("other.email-with-hyphen@example.com")
+    assert text.is_valid("fully-qualified-domain@example.com")
+    assert text.is_valid("user.name+tag+sorting@example.com")
+    assert text.is_valid("x@example.com")
+    assert text.is_valid("example-indeed@strange-example.com")
+    assert text.is_valid("admin@mailserver1")
+    assert text.is_valid("example@s.example")
+    assert text.is_valid("\" \"@example.org")
+    assert text.is_valid("\"john..doe\"@example.org")
+    assert text.is_valid("mailhost!username@example.org")
+    assert text.is_valid("user%example.com@example.org")
+    assert text.is_valid("jsmith@[192.168.2.1]")
+    assert text.is_valid("jsmith@[IPv6:2001:db8::1]")
+    assert text.is_valid("user+mailbox/department=shipping@example.com")
+    assert text.is_valid("!#$$%&'*+-/=?^_`.{|}~@example.com")
+    assert text.is_valid("\"Abc@def\"@example.com")
+    assert text.is_valid("\"Joe.\\\\Blow\"@example.com")
+    assert text.is_valid("用户@例子.广告")
+    assert text.is_valid("अजय@डाटा.भारत")
+    assert text.is_valid("квіточка@пошта.укр")
+    assert text.is_valid("θσερ@εχαμπλε.ψομ")
+    assert text.is_valid("Dörte@Sörensen.example.com")
+    assert text.is_valid("коля@пример.рф")
+    assert text.is_valid("Simons Email <simon@example.com>")
+    assert text.is_valid("  Simons Email    <simon@example.com> ")
+    assert text.is_valid("\"User <user@example.com>\"@example.com")
+    assert text.is_valid("email@[2001:db8::1]")
+    assert text.is_valid("email@[::ffff:127.0.0.1]")
+    assert text.is_valid("email@[IPv6:::1]")
+    assert text.is_valid("email@[127.0.0.1]")
+    assert text.EmailAddress.is_valid("a@b.co")
+}
+
+test "email: upstream invalid examples and error kinds" {
+    assert !text.is_valid("Abc.example.com")
+    assert email_err_kind("Abc.example.com") == .MissingSeparator
+    assert email_err_kind("A@b@c@example.com") == .InvalidCharacter
+    assert email_err_kind("a\"b(c)d,e:f;g<h>i[j\\k]l@example.com") == .InvalidCharacter
+    assert email_err_kind("just\"not\"right@example.com") == .InvalidCharacter
+    assert email_err_kind("this is\"not\\allowed@example.com") == .InvalidCharacter
+    assert email_err_kind("this\\ still\"not\\allowed@example.com") == .InvalidCharacter
+    assert email_err_kind("1234567890123456789012345678901234567890123456789012345678901234+x@example.com") == .LocalPartTooLong
+    assert email_err_kind("foo@example.v1234567890123456789012345678901234567890123456789012345678901234v.com") == .SubDomainTooLong
+    assert email_err_kind("@example.com") == .LocalPartEmpty
+    assert email_err_kind("\"\"@example.com") == .LocalPartEmpty
+    assert email_err_kind("\"@example.com") == .LocalPartEmpty
+    assert email_err_kind("simon@") == .DomainEmpty
+    assert email_err_kind("example@invalid-.com") == .InvalidCharacter
+    assert email_err_kind("example@-invalid.com") == .InvalidCharacter
+    assert email_err_kind("example@invalid.com-") == .InvalidCharacter
+    assert email_err_kind("example@inv-.alid-.com") == .InvalidCharacter
+    assert email_err_kind("example@-inv.alid-.com") == .InvalidCharacter
+    assert email_err_kind("example@-.com") == .InvalidCharacter
+    assert email_err_kind("example@-") == .InvalidCharacter
+    assert email_err_kind("example@-abc") == .InvalidCharacter
+    assert email_err_kind("example@abc-") == .InvalidCharacter
+    assert email_err_kind("example@.com") == .SubDomainEmpty
+    assert email_err_kind("email@[127.0.0.256]") == .InvalidIPAddress
+    assert email_err_kind("email@[2001:db8::12345]") == .InvalidIPAddress
+    assert email_err_kind("email@[2001:db8:0:0:0:0:1]") == .InvalidIPAddress
+    assert email_err_kind("email@[IPv6:127.0.0.1]") == .InvalidIPAddress
+    assert email_err_kind("email@[example.com]") == .InvalidIPAddress
+    assert email_err_kind("email@[]") == .InvalidIPAddress
+    assert email_err_kind("foo@exam_ple.com") == .InvalidCharacter
+    assert email_err_kind("foo@exa!mple.com") == .InvalidCharacter
+    assert email_err_kind("foo@exa+mple.com") == .InvalidCharacter
+    assert email_err_kind("<simon@example.com>") == .MissingDisplayName
+    // Upstream does not support RFC 5322 comments.
+    assert email_err_kind("(comment)simple@example.com") == .InvalidCharacter
+}
+
+test "email: parse wraps the original text" {
+    assert email_ok_str("simple@example.com") == "simple@example.com"
+    assert email_ok_str("коля@пример.рф") == "коля@пример.рф"
+    assert email_ok_str("Simons Email <simon@example.com>") == "Simons Email <simon@example.com>"
+    let .Ok(e) = try text.EmailAddress.parse("user@example.com") else {
+        assert false
+        return
+    }
+    assert e.to_str() == "user@example.com"
+    let .Ok(e2) = try text.parse_email("user@example.com") else {
+        assert false
+        return
+    }
+    assert text.to_str(e2) == "user@example.com"
+    assert text.EmailAddress.to_str(e) == "user@example.com"
+}
+
+// ---------------------------------------------------------------------------
+// textwrap
+// ---------------------------------------------------------------------------
+
+test "textwrap: upstream wrap vectors" {
+    assert text.wrap("foo", 10u64) == ["foo"]
+    assert text.wrap("foo bar baz", 5u64) == ["foo", "bar", "baz"]
+    assert text.wrap("foo bar baz", 10u64) == ["foo bar", "baz"]
+    assert text.wrap("Memory safety without garbage collection.", 15u64) == ["Memory safety", "without garbage", "collection."]
+    assert text.wrap("  foo bar", 8u64) == ["  foo", "bar"]
+    assert text.wrap("  foo bar", 6u64) == ["  foo", "bar"]
+    assert text.wrap("  foo bar", 4u64) == ["", "foo", "bar"]
+    assert text.wrap("foo     bar     baz  ", 5u64) == ["foo", "bar", "baz"]
+    assert text.wrap("foobarbaz", 3u64) == ["foo", "bar", "baz"]
+    assert text.wrap("foobar", 0u64) == ["f", "o", "o", "b", "a", "r"]
+    assert text.wrap("foo-bar", 5u64) == ["foo-", "bar"]
+    assert text.wrap("foo-bar-baz", 5u64) == ["foo-", "bar-", "baz"]
+    assert text.wrap("  ", 80u64) == [""]
+    assert text.wrap("", 10u64) == [""]
+    assert text.wrap("foo\n\nbar", 10u64) == ["foo", "", "bar"]
+    assert text.wrap("foo\nbar", 10u64) == ["foo", "bar"]
+    assert text.wrap("To be, or not to be, that is the question.", 10u64) == ["To be, or", "not to be,", "that is", "the", "question."]
+}
+
+test "textwrap: fill, indent and dedent" {
+    assert text.fill("Memory safety without garbage collection.", 15u64) == "Memory safety\nwithout garbage\ncollection."
+    assert text.fill("foo bar baz", 5u64) == "foo\nbar\nbaz"
+    assert text.fill("foo\nbar", 10u64) == "foo\nbar"
+
+    assert text.indent("First line.\nSecond line.\n", "  ") == "  First line.\n  Second line.\n"
+    assert text.indent("First line.\n\n\nSecond line.\n", "  ") == "  First line.\n\n\n  Second line.\n"
+    assert text.indent("foo = 123\n\nprint(foo)\n", "# ") == "# foo = 123\n#\n# print(foo)\n"
+    assert text.indent("  foo\nbar\n\n  baz", "// ") == "//   foo\n// bar\n//\n//   baz"
+    assert text.indent("", "  ") == ""
+    assert text.indent("\n", "  ") == "\n"
+
+    assert text.dedent("") == ""
+    assert text.dedent("    foo\n  bar\n    baz") == "  foo\nbar\n  baz"
+    assert text.dedent("\n    1st line\n      2nd line\n    3rd line\n") == "\n1st line\n  2nd line\n3rd line\n"
+    assert text.dedent("      foo\n \n        bar\n          foo\n          bar\n          baz") == "foo\n\n  bar\n    foo\n    bar\n    baz"
+    assert text.dedent("    foo\n  bar\n   \n    baz") == "  foo\nbar\n\n  baz"
+    assert text.dedent("\t\tfoo\n\t\t\tbar") == "foo\n\tbar"
+    assert text.dedent("  foo\n    bar") == "foo\n  bar"
+    assert text.dedent(text.indent("Hi.\nThis is a test.\n\nTesting.", "    ")) == "Hi.\nThis is a test.\n\nTesting."
+}
+
+// ---------------------------------------------------------------------------
+// unindent
+// ---------------------------------------------------------------------------
+
+test "unindent: upstream behaviour" {
+    assert text.unindent("") == ""
+    assert text.unindent("\n            line one\n            line two") == "line one\nline two"
+    assert text.unindent("\n    line one\n    line two\n") == "line one\nline two\n"
+    assert text.unindent("line one\n   line two\n") == "line one\nline two\n"
+    assert text.unindent("\n    a\n\n      b\n    c") == "a\n\n  b\nc"
+    assert text.unindent("\n\t\tfoo\n\t\t\tbar") == "foo\n\tbar"
+    // The first line is kept verbatim unless the text starts with a newline.
+    assert text.unindent("    line one\n      line two") == "    line one\nline two"
+    assert text.unindent("\r\n  a\r\n  b\r\n") == "a\r\nb\r\n"
+}
+
+// ---------------------------------------------------------------------------
+// comfy_table
+// ---------------------------------------------------------------------------
+
+test "comfy_table: simple table matches comfy-table ASCII_FULL" {
+    let t: text.Table = text.Table.new()
+    t.header(["Header1", "Header2", "Header3"])
+    t.row(["One One", "One Two", "One Three"])
+    t.row(["Two One", "Two Two", "Two Three"])
+    let expected: Vec<str> = [
+        "+---------+---------+-----------+",
+        "| Header1 | Header2 | Header3   |",
+        "+===============================+",
+        "| One One | One Two | One Three |",
+        "|---------+---------+-----------|",
+        "| Two One | Two Two | Two Three |",
+        "+---------+---------+-----------+",
+    ]
+    assert t.render() == std.text.join(expected, "\n")
+}
+
+test "comfy_table: missing columns and single column" {
+    let t: text.Table = text.Table.new()
+    t.header(["Header1", "Header2", "Header3"])
+    t.row(["One One", "One Two", "One Three"])
+    t.row(["Two One", "Two Two"])
+    t.row(["Three One"])
+    let expected: Vec<str> = [
+        "+-----------+---------+-----------+",
+        "| Header1   | Header2 | Header3   |",
+        "+=================================+",
+        "| One One   | One Two | One Three |",
+        "|-----------+---------+-----------|",
+        "| Two One   | Two Two |           |",
+        "|-----------+---------+-----------|",
+        "| Three One |         |           |",
+        "+-----------+---------+-----------+",
+    ]
+    assert t.render() == std.text.join(expected, "\n")
+
+    let one: text.Table = text.Table.new()
+    one.header(["Header1"])
+    one.row(["One One"])
+    one.row(["Two One"])
+    one.row(["Three One"])
+    let expected_one: Vec<str> = [
+        "+-----------+",
+        "| Header1   |",
+        "+===========+",
+        "| One One   |",
+        "|-----------|",
+        "| Two One   |",
+        "|-----------|",
+        "| Three One |",
+        "+-----------+",
+    ]
+    assert one.render() == std.text.join(expected_one, "\n")
+}
+
+test "comfy_table: multi-line cells and max width wrapping" {
+    let t: text.Table = text.Table.new()
+    t.header(["Header1", "Header2"])
+    t.row(["This is a text", "This is another text"])
+    t.row(["short", "Now\nadd some\nmulti line stuff"])
+    let expected: Vec<str> = [
+        "+----------------+----------------------+",
+        "| Header1        | Header2              |",
+        "+=======================================+",
+        "| This is a text | This is another text |",
+        "|----------------+----------------------|",
+        "| short          | Now                  |",
+        "|                | add some             |",
+        "|                | multi line stuff     |",
+        "+----------------+----------------------+",
+    ]
+    assert t.render() == std.text.join(expected, "\n")
+
+    let w: text.Table = text.Table.new()
+    w.header(["Column A", "Column B"])
+    w.row(["hello world foo", "bar"])
+    w.set_max_width(20u64)
+    let expected_w: Vec<str> = [
+        "+--------+---------+",
+        "| Column | Column  |",
+        "| A      | B       |",
+        "+==================+",
+        "| hello  | bar     |",
+        "| world  |         |",
+        "| foo    |         |",
+        "+--------+---------+",
+    ]
+    assert w.render() == std.text.join(expected_w, "\n")
+
+    let empty: text.Table = text.Table.new()
+    assert empty.render() == ""
+}

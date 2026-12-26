@@ -1,0 +1,72 @@
+// Common-indentation removal for the `text` package.
+//
+// Ported from unindent 0.2.5 (MIT OR Apache-2.0), Copyright (c) 2018 David Tolnay.
+// Follows the upstream rules: count leading whitespace on every line after the first,
+// ignoring whitespace-only lines; take the minimum; drop the first line when the text
+// starts with a newline; remove that minimum from every line after the first; keep
+// blank lines and CRLF line endings.
+namespace text
+
+/// Number of leading spaces/tabs in `line`, or `.None` when the line is whitespace-only.
+/// A trailing `\r` is not counted as content.
+priv fn count_leading_indent(line: str) -> Option<u64> {
+    let end: u64 = line.len()
+    if end > 0u64 && line.byte(end - 1u64) == '\r' {
+        end -= 1u64
+    }
+    let i: u64 = 0u64
+    while i < end {
+        let c: u8 = line.byte(i)
+        if c != ' ' && c != '\t' {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Removes common leading indentation from the lines after the first, mirroring the
+/// upstream `unindent` crate. If the text starts with `\n` or `\r\n`, that empty first
+/// line is dropped (the usual multi-line literal form). The first line is otherwise left
+/// untouched, blank lines stay blank, and a trailing `\r` on any line is preserved.
+pub fn unindent(text: str) -> str {
+    if text.len() == 0u64 {
+        return ""
+    }
+    let ignore_first: bool = text.starts_with("\n") || text.starts_with("\r\n")
+    let body: str = if text.starts_with("\r\n") { text[1u64..].clone() } else { text.clone() }
+    let lines: Vec<str> = body.split("\n")
+    let spaces: u64 = std.u64.MAX
+    let any: bool = false
+    for i in 1..lines.len() {
+        let found: Option<u64> = count_leading_indent(lines[i])
+        if found is .Some(v) {
+            if v < spaces {
+                spaces = v
+            }
+            any = true
+        }
+    }
+    let strip: u64 = if any { spaces } else { 0u64 }
+    let result: str = ""
+    for i in 0..lines.len() {
+        if i > 1u64 || (i == 1u64 && !ignore_first) {
+            result.push("\n")
+        }
+        let line: str = lines[i].clone()
+        if i == 0u64 {
+            result.push(line)
+        } else {
+            let n: u64 = line.len()
+            let has_cr: bool = n > 0u64 && line.byte(n - 1u64) == '\r'
+            let content_len: u64 = if has_cr { n - 1u64 } else { n }
+            if content_len > strip {
+                result.push(line[strip..content_len].clone())
+            }
+            if has_cr {
+                result.push("\r")
+            }
+        }
+    }
+    result
+}

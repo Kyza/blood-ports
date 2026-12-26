@@ -1,0 +1,244 @@
+// Media type parsing for the `text` package.
+//
+// Ported from mime 0.3.18 (MIT OR Apache-2.0), Copyright (c) 2014-2018 Sean McArthur.
+// The parser keeps the upstream token grammar, parameter grammar and error kinds; parameters
+// are stored as a simple name/value list, so `to_str` re-serializes them unquoted and with
+// normalized spacing instead of preserving the original source bytes.
+namespace text
+
+/// A parsed media type, e.g. `text/plain; charset=utf-8`.
+pub struct Mime {
+    kind: str
+    subtype: str
+    suffix: str
+    params: Vec<(str, str)>
+}
+
+/// RFC 7231 token characters (the upstream `TOKEN_MAP`).
+priv fn is_mime_token(c: u8) -> bool {
+    if c >= 'a' && c <= 'z' { return true }
+    if c >= 'A' && c <= 'Z' { return true }
+    if c >= '0' && c <= '9' { return true }
+    return c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\''
+        || c == '*' || c == '+' || c == '-' || c == '.' || c == '^' || c == '_'
+        || c == '`' || c == '|' || c == '~'
+}
+
+/// Parses a media type: `type/subtype[+suffix]*(; param=value)`.
+/// Fails on an empty type or subtype, a missing slash, a missing `=`, an unclosed quote,
+/// or any byte outside the token/quoted-string grammar.
+pub fn Mime.parse(s: str) -> Mime fails { Error } {
+    let b: [u8] = s
+    let n: u64 = b.len()
+    if n == 0u64 {
+        fail Error { kind: .MissingSlash }
+    }
+    let i: u64 = 0u64
+    while i < n && is_mime_token(b[i]) {
+        i += 1u64
+    }
+    if i == 0u64 {
+        fail Error { kind: .InvalidToken }
+    }
+    if i >= n {
+        fail Error { kind: .MissingSlash }
+    }
+    if b[i] != '/' {
+        fail Error { kind: .InvalidToken }
+    }
+    let slash_at: u64 = i
+    i += 1u64
+
+    let sub_start: u64 = i
+    let plus_at: u64 = 0u64
+    let has_plus: bool = false
+    while i < n {
+        let c: u8 = b[i]
+        if c == '+' {
+            if i > sub_start {
+                plus_at = i
+                has_plus = true
+            }
+            i += 1u64
+        } else if is_mime_token(c) {
+            i += 1u64
+        } else {
+            break
+        }
+    }
+    if i == sub_start {
+        fail Error { kind: .InvalidToken }
+    }
+    let sub_end: u64 = i
+
+    let kind: str = ascii_lower(s[0u64..slash_at].clone())
+    let subtype: str = if has_plus {
+        ascii_lower(s[sub_start..plus_at].clone())
+    } else {
+        ascii_lower(s[sub_start..sub_end].clone())
+    }
+    let suffix: str = if has_plus {
+        ascii_lower(s[plus_at + 1u64..sub_end].clone())
+    } else {
+        ""
+    }
+
+    let params: Vec<(str, str)> = []
+    while i < n {
+        if b[i] != ';' {
+            fail Error { kind: .InvalidToken }
+        }
+        i += 1u64
+        while i < n && b[i] == ' ' {
+            i += 1u64
+        }
+        if i >= n {
+            break
+        }
+        let name_start: u64 = i
+        while i < n && is_mime_token(b[i]) {
+            i += 1u64
+        }
+        if i == name_start {
+            fail Error { kind: .InvalidToken }
+        }
+        if i >= n || b[i] != '=' {
+            fail Error { kind: .MissingEqual }
+        }
+        let name_end: u64 = i
+        i += 1u64
+        if i >= n {
+            fail Error { kind: .InvalidToken }
+        }
+        let name: str = ascii_lower(s[name_start..name_end].clone())
+        if b[i] == '"' {
+            i += 1u64
+            let qstart: u64 = i
+            while i < n && b[i] != '"' {
+                let c: u8 = b[i]
+                if c <= 31u8 || c == 127u8 {
+                    fail Error { kind: .InvalidToken }
+                }
+                i += 1u64
+            }
+            if i >= n {
+                fail Error { kind: .MissingQuote }
+            }
+            if i == qstart {
+                fail Error { kind: .InvalidToken }
+            }
+            let qend: u64 = i
+            i += 1u64
+            let raw: str = s[qstart..qend].clone()
+            let value: str = if name == "charset" { ascii_lower(raw) } else { raw }
+            params.push((name, value))
+            while i < n && b[i] == ' ' {
+                i += 1u64
+            }
+            if i < n && b[i] != ';' {
+                fail Error { kind: .InvalidToken }
+            }
+        } else {
+            let vstart: u64 = i
+            while i < n && is_mime_token(b[i]) {
+                i += 1u64
+            }
+            if i == vstart {
+                fail Error { kind: .InvalidToken }
+            }
+            if i < n && b[i] != ';' {
+                fail Error { kind: .InvalidToken }
+            }
+            let raw: str = s[vstart..i].clone()
+            let value: str = if name == "charset" { ascii_lower(raw) } else { raw }
+            params.push((name, value))
+        }
+    }
+    Mime { kind, subtype, suffix, params }
+}
+
+/// Top-level type (`text` in `text/plain`).
+pub fn Mime.kind(m: Mime) -> str {
+    m.kind.clone()
+}
+
+/// Subtype without the `+suffix` (`plain` in `text/plain`).
+pub fn Mime.subtype(m: Mime) -> str {
+    m.subtype.clone()
+}
+
+/// Structured syntax suffix without the `+`, or `""` (`xml` in `image/svg+xml`).
+pub fn Mime.suffix(m: Mime) -> str {
+    m.suffix.clone()
+}
+
+/// `type/subtype[+suffix]`, without parameters.
+pub fn Mime.essence(m: Mime) -> str {
+    let out: str = ""
+    out.push(m.kind.clone())
+    out.push("/")
+    out.push(m.subtype.clone())
+    if m.suffix.len() > 0u64 {
+        out.push("+")
+        out.push(m.suffix.clone())
+    }
+    out
+}
+
+/// Full media type including parameters.
+pub fn Mime.to_str(m: Mime) -> str {
+    let out: str = m.essence()
+    for p in m.params {
+        out.push("; ")
+        out.push(p.0.clone())
+        out.push("=")
+        out.push(p.1.clone())
+    }
+    out
+}
+
+/// Value of parameter `name` (ASCII case-insensitive name).
+pub fn Mime.param(m: Mime, name: str) -> Option<str> {
+    let want: str = ascii_lower(name.clone())
+    for p in m.params {
+        if p.0 == want {
+            return .Some(p.1.clone())
+        }
+    }
+    .None
+}
+
+/// `text/plain`.
+pub fn text_plain() -> Mime {
+    Mime { kind: "text", subtype: "plain", suffix: "", params: [] }
+}
+
+/// `application/octet-stream`.
+pub fn octet_stream() -> Mime {
+    Mime { kind: "application", subtype: "octet-stream", suffix: "", params: [] }
+}
+
+/// Top-level type alias for `Mime.kind`.
+pub fn kind(m: Mime) -> str { m.kind() }
+
+/// Subtype alias for `Mime.subtype`.
+pub fn subtype(m: Mime) -> str { m.subtype() }
+
+/// Suffix alias for `Mime.suffix`.
+pub fn suffix(m: Mime) -> str { m.suffix() }
+
+/// Essence alias for `Mime.essence`.
+pub fn essence(m: Mime) -> str { m.essence() }
+
+/// Parameter lookup alias for `Mime.param`.
+pub fn param(m: Mime, name: str) -> Option<str> { m.param(name) }
+
+/// Alias for `Mime.parse`.
+pub fn parse(s: str) -> Mime fails { Error } {
+    Mime.parse(s)?
+}
+
+/// Alias for `Mime.parse` with an explicit mime name.
+pub fn parse_mime(s: str) -> Mime fails { Error } {
+    Mime.parse(s)?
+}
