@@ -1,0 +1,63 @@
+// Ported from seahash 4.1.0 (MIT): src/reference.rs, src/helper.rs and src/buffer.rs.
+namespace hashers
+
+priv const SEA_INIT_A: u64 = 0x16f11fe89b0d677c
+priv const SEA_INIT_B: u64 = 0xb480a793d8e6c86c
+priv const SEA_INIT_C: u64 = 0x6fe2e5aaf078ebc9
+priv const SEA_INIT_D: u64 = 0x14f994a4c5259381
+priv const SEA_DIFFUSE_MUL: u64 = 0x6eed0e9da4d94a4f
+
+/// `diffuse(x) = j(h(j(x)))` where `j(x) = x * 0x6eed0e9da4d94a4f` and
+/// `h(x) = (x >> 32) >> (x >> 60)`, all wrapping modulo 2^64.
+@overflow(wrap)
+priv fn diffuse(x: u64) -> u64 {
+    let v: u64 = x * SEA_DIFFUSE_MUL
+    let a: u64 = v >> 32
+    let b: u64 = v >> 60
+    v ^= a >> b
+    v *= SEA_DIFFUSE_MUL
+    v
+}
+
+@overflow(wrap)
+priv fn read_int_le(data: [u8], at: u64, len: u64) -> u64 {
+    let x: u64 = 0
+    let i: u64 = 0
+    while i < len {
+        x |= data[at + i].to_u64() << (i * 8)
+        i += 1
+    }
+    x
+}
+
+/// SeaHash of `data` with the upstream default initial state.
+pub fn seahash(data: [u8]) -> u64 {
+    seahash_seeded(data, 1)
+}
+
+/// SeaHash of `data` with a single 64-bit seed.
+///
+/// Each upstream initial state word is multiplied by `seed` modulo 2^64
+/// (the rule stated in seahash's reference specification), so `seed = 1`
+/// reproduces [[seahash]] and `seed = 0` starts from an all-zero state.
+@overflow(wrap)
+pub fn seahash_seeded(data: [u8], seed: u64) -> u64 {
+    let a: u64 = SEA_INIT_A * seed
+    let b: u64 = SEA_INIT_B * seed
+    let c: u64 = SEA_INIT_C * seed
+    let d: u64 = SEA_INIT_D * seed
+    let n: u64 = data.len()
+    let pos: u64 = 0
+    while pos < n {
+        let rem: u64 = n - pos
+        let take: u64 = if rem < 8 { rem } else { 8 }
+        let word: u64 = read_int_le(data, pos, take)
+        let next: u64 = diffuse(a ^ word)
+        a = b
+        b = c
+        c = d
+        d = next
+        pos += 8
+    }
+    diffuse(a ^ b ^ c ^ d ^ n)
+}

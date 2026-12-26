@@ -1,0 +1,101 @@
+// Ported from ahash 0.8.17 (MIT OR Apache-2.0): src/fallback_hash.rs, src/operations.rs and
+// src/random_state.rs. This is the portable fallback algorithm only; the AES-NI hardware path
+// (src/aes_hash.rs) was omitted.
+// Keys follow `RandomState::with_seeds(key_a, key_b, 0, 0)`: buffer = [key_a ^ PI2[0],
+// key_b ^ PI2[1]] and keys = [PI2[2], PI2[3]].
+namespace hashers
+
+priv const AHASH_MULTIPLE: u64 = 6364136223846793005
+priv const AHASH_ROT: u64 = 25
+
+priv const AHASH_PI2_0: u64 = 0x452821e638d01377
+priv const AHASH_PI2_1: u64 = 0xbe5466cf34e90c6c
+priv const AHASH_PI2_2: u64 = 0xc0ac29b7c97c50dd
+priv const AHASH_PI2_3: u64 = 0x3f84d5b5b5470917
+
+/// One `AHasher::hash_in` step. `state` is `[buffer0, buffer1, key0, key1]`.
+@overflow(wrap)
+priv fn ahash_hash_in(
+    mut state: [u64; 4],
+    increments: [u64; 2],
+    block0: u64,
+    block1: u64,
+) {
+    let (low, high): (u64, u64) = mul_wide(block0 ^ state[2], block1 ^ state[3])
+    let new_buffer0: u64 = state[1] + high
+    let new_buffer1: u64 = state[0].rotate_left(AHASH_ROT) ^ low
+    state[0] = new_buffer0
+    state[1] = new_buffer1
+    state[2] += increments[0]
+    state[3] += increments[1]
+}
+
+/// ahash's `read_small` for inputs of at most 8 bytes.
+priv fn ahash_read_small(data: [u8]) -> (u64, u64) {
+    let n: u64 = data.len()
+    if n >= 2 {
+        if n >= 4 {
+            (read_u32_le(data, 0).to_u64(), read_u32_le(data, n - 4).to_u64())
+        } else {
+            let lo: u64 = data[0].to_u64() | (data[1].to_u64() << 8)
+            (lo, data[n - 1].to_u64())
+        }
+    } else if n > 0 {
+        (data[0].to_u64(), data[0].to_u64())
+    } else {
+        (0, 0)
+    }
+}
+
+/// ahash (portable fallback) of `data` keyed by `key_a` and `key_b`.
+///
+/// Equivalent to `ahash::RandomState::with_seeds(key_a, key_b, 0, 0)` followed by
+/// `Hasher::write(data)` and `Hasher::finish()`. Deterministic for a given pair of keys.
+@overflow(wrap)
+pub fn ahash(data: [u8], key_a: u64, key_b: u64) -> u64 {
+    let state: [u64; 4] = [
+        key_a ^ AHASH_PI2_0,
+        key_b ^ AHASH_PI2_1,
+        AHASH_PI2_2,
+        AHASH_PI2_3,
+    ]
+    let increments: [u64; 2] = [
+        (state[0] + state[2]) | 1,
+        (state[1] + state[3]) | 1,
+    ]
+    let n: u64 = data.len()
+    state[0] = (state[0] + n) * AHASH_MULTIPLE
+
+    if n <= 16 {
+        let pair: (u64, u64) = if n > 8 {
+            (read_u64_le(data, 0), read_u64_le(data, n - 8))
+        } else {
+            ahash_read_small(data)
+        }
+        ahash_hash_in(mut state, increments, pair.0, pair.1)
+    } else if n > 32 {
+        if n > 64 {
+            ahash_hash_in(mut state, increments, read_u64_le(data, n - 32), read_u64_le(data, n - 24))
+            ahash_hash_in(mut state, increments, read_u64_le(data, n - 16), read_u64_le(data, n - 8))
+            let off: u64 = 0
+            let rem: u64 = n
+            while rem > 32 {
+                ahash_hash_in(mut state, increments, read_u64_le(data, off), read_u64_le(data, off + 8))
+                ahash_hash_in(mut state, increments, read_u64_le(data, off + 16), read_u64_le(data, off + 24))
+                off += 32
+                rem -= 32
+            }
+        } else {
+            ahash_hash_in(mut state, increments, read_u64_le(data, n - 32), read_u64_le(data, n - 24))
+            ahash_hash_in(mut state, increments, read_u64_le(data, n - 16), read_u64_le(data, n - 8))
+            ahash_hash_in(mut state, increments, read_u64_le(data, 0), read_u64_le(data, 8))
+            ahash_hash_in(mut state, increments, read_u64_le(data, 16), read_u64_le(data, 24))
+        }
+    } else {
+        ahash_hash_in(mut state, increments, read_u64_le(data, 0), read_u64_le(data, 8))
+        ahash_hash_in(mut state, increments, read_u64_le(data, n - 16), read_u64_le(data, n - 8))
+    }
+
+    let rot: u64 = state[0] & 63
+    mul_fold64(state[0], state[1]).rotate_left(rot)
+}

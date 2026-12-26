@@ -1,0 +1,51 @@
+// Ported from fxhash 0.2.1 (Apache-2.0/MIT), lib.rs `FxHasher64` and `FxHasher32`
+// (the classic FxHash also shipped by rustc-hash 2.1.5, Apache-2.0 OR MIT).
+// rustc-hash 2.x replaced FxHash with a polynomial byte hash; this module keeps the
+// classic multiply/rotate FxHash named by `fxhash64`/`fxhash32`.
+namespace hashers
+
+priv const FX_SEED64: u64 = 0x517cc1b727220a95
+priv const FX_SEED32: u32 = 0x27220a95
+priv const FX_ROTATE64: u64 = 5
+priv const FX_ROTATE32: u32 = 5
+
+/// FxHash-64 of `data`, equivalent to `FxHasher64::write(data).finish()`.
+@overflow(wrap)
+pub fn fxhash64(data: [u8]) -> u64 {
+    let h: u64 = 0
+    let n: u64 = data.len()
+    let off: u64 = 0
+    while n - off >= 8 {
+        let word: u64 = read_u64_le(data, off)
+        h = (h.rotate_left(FX_ROTATE64) ^ word) * FX_SEED64
+        off += 8
+    }
+    if n - off >= 4 {
+        let word: u64 = read_u32_le(data, off).to_u64()
+        h = (h.rotate_left(FX_ROTATE64) ^ word) * FX_SEED64
+        off += 4
+    }
+    while off < n {
+        h = (h.rotate_left(FX_ROTATE64) ^ data[off].to_u64()) * FX_SEED64
+        off += 1
+    }
+    h
+}
+
+/// FxHash-32 of `data`, equivalent to `FxHasher32::write(data).finish()` (as `u32`).
+@overflow(wrap)
+pub fn fxhash32(data: [u8]) -> u32 {
+    let h: u32 = 0
+    let n: u64 = data.len()
+    let off: u64 = 0
+    while n - off >= 4 {
+        let word: u32 = read_u32_le(data, off)
+        h = (h.rotate_left(FX_ROTATE32) ^ word) * FX_SEED32
+        off += 4
+    }
+    while off < n {
+        h = (h.rotate_left(FX_ROTATE32) ^ data[off].to_u32()) * FX_SEED32
+        off += 1
+    }
+    h
+}

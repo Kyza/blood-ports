@@ -1,0 +1,108 @@
+// Ported from foldhash 0.2.0 (Zlib): src/lib.rs, src/seed.rs, src/fast.rs and src/quality.rs.
+// Uses the "quality" FoldHasher with the deterministic FixedState seed derivation:
+// per_hasher_seed = folded_multiply(seed, ARBITRARY4) ^ ARBITRARY3 and the fixed shared seed
+// [ARBITRARY6..ARBITRARY11].
+namespace hashers
+
+priv const FH_ARBITRARY0: u64 = 0x243f6a8885a308d3
+priv const FH_ARBITRARY3: u64 = 0x082efa98ec4e6c89
+priv const FH_ARBITRARY4: u64 = 0x452821e638d01377
+
+// Shared fixed seed: ARBITRARY6..ARBITRARY11.
+priv const FH_SEED0: u64 = 0xc0ac29b7c97c50dd
+priv const FH_SEED1: u64 = 0x3f84d5b5b5470917
+priv const FH_SEED2: u64 = 0x9216d5d98979fb1b
+priv const FH_SEED3: u64 = 0xd1310ba698dfb5ac
+priv const FH_SEED4: u64 = 0x2ffd72dbd01adfb7
+priv const FH_SEED5: u64 = 0xb8e1afed6a267e96
+
+/// Hashes up to 16 bytes (foldhash `hash_bytes_short`).
+@overflow(wrap)
+priv fn hash_bytes_short(data: [u8], accumulator: u64) -> u64 {
+    let len: u64 = data.len()
+    let s0: u64 = accumulator
+    let s1: u64 = FH_SEED1
+    if len >= 8 {
+        s0 ^= read_u64_le(data, 0)
+        s1 ^= read_u64_le(data, len - 8)
+    } else if len >= 4 {
+        s0 ^= read_u32_le(data, 0).to_u64()
+        s1 ^= read_u32_le(data, len - 4).to_u64()
+    } else if len > 0 {
+        let lo: u8 = data[0]
+        let mid: u8 = data[len / 2]
+        let hi: u8 = data[len - 1]
+        s0 ^= lo.to_u64()
+        s1 ^= (hi.to_u64() << 8) | mid.to_u64()
+    }
+    mul_fold64(s0, s1)
+}
+
+/// Hashes more than 16 bytes (foldhash `hash_bytes_long`).
+@overflow(wrap)
+priv fn hash_bytes_long(data: [u8], accumulator: u64) -> u64 {
+    let n: u64 = data.len()
+    let s0: u64 = accumulator
+    let s1: u64 = s0 + FH_SEED1
+    let off: u64 = 0
+    if n > 128 {
+        let s2: u64 = s0 + FH_SEED2
+        let s3: u64 = s0 + FH_SEED3
+        if n > 256 {
+            let s4: u64 = s0 + FH_SEED4
+            let s5: u64 = s0 + FH_SEED5
+            let rem: u64 = n
+            while rem > 256 {
+                s0 = mul_fold64(read_u64_le(data, off) ^ s0, read_u64_le(data, off + 48) ^ FH_SEED0)
+                s1 = mul_fold64(read_u64_le(data, off + 8) ^ s1, read_u64_le(data, off + 56) ^ FH_SEED0)
+                s2 = mul_fold64(read_u64_le(data, off + 16) ^ s2, read_u64_le(data, off + 64) ^ FH_SEED0)
+                s3 = mul_fold64(read_u64_le(data, off + 24) ^ s3, read_u64_le(data, off + 72) ^ FH_SEED0)
+                s4 = mul_fold64(read_u64_le(data, off + 32) ^ s4, read_u64_le(data, off + 80) ^ FH_SEED0)
+                s5 = mul_fold64(read_u64_le(data, off + 40) ^ s5, read_u64_le(data, off + 88) ^ FH_SEED0)
+                off += 96
+                rem -= 96
+            }
+            s0 ^= s4
+            s1 ^= s5
+        }
+        let remaining: u64 = n - off
+        while remaining > 128 {
+            s0 = mul_fold64(read_u64_le(data, off) ^ s0, read_u64_le(data, off + 32) ^ FH_SEED0)
+            s1 = mul_fold64(read_u64_le(data, off + 8) ^ s1, read_u64_le(data, off + 40) ^ FH_SEED0)
+            s2 = mul_fold64(read_u64_le(data, off + 16) ^ s2, read_u64_le(data, off + 48) ^ FH_SEED0)
+            s3 = mul_fold64(read_u64_le(data, off + 24) ^ s3, read_u64_le(data, off + 56) ^ FH_SEED0)
+            off += 64
+            remaining -= 64
+        }
+        s0 ^= s2
+        s1 ^= s3
+    }
+    let len: u64 = n - off
+    s0 = mul_fold64(read_u64_le(data, off) ^ s0, read_u64_le(data, off + len - 16) ^ FH_SEED0)
+    s1 = mul_fold64(read_u64_le(data, off + 8) ^ s1, read_u64_le(data, off + len - 8) ^ FH_SEED0)
+    if len >= 32 {
+        s0 = mul_fold64(read_u64_le(data, off + 16) ^ s0, read_u64_le(data, off + len - 32) ^ FH_SEED0)
+        s1 = mul_fold64(read_u64_le(data, off + 24) ^ s1, read_u64_le(data, off + len - 24) ^ FH_SEED0)
+        if len >= 64 {
+            s0 = mul_fold64(read_u64_le(data, off + 32) ^ s0, read_u64_le(data, off + len - 48) ^ FH_SEED0)
+            s1 = mul_fold64(read_u64_le(data, off + 40) ^ s1, read_u64_le(data, off + len - 40) ^ FH_SEED0)
+            if len >= 96 {
+                s0 = mul_fold64(read_u64_le(data, off + 48) ^ s0, read_u64_le(data, off + len - 64) ^ FH_SEED0)
+                s1 = mul_fold64(read_u64_le(data, off + 56) ^ s1, read_u64_le(data, off + len - 56) ^ FH_SEED0)
+            }
+        }
+    }
+    s0 ^ s1
+}
+
+/// foldhash (quality variant) of `data` with a deterministic `seed`.
+pub fn foldhash(data: [u8], seed: u64) -> u64 {
+    let per_hasher: u64 = mul_fold64(seed, FH_ARBITRARY4) ^ FH_ARBITRARY3
+    let acc0: u64 = per_hasher.rotate_right(data.len())
+    let acc: u64 = if data.len() <= 16 {
+        hash_bytes_short(data, acc0)
+    } else {
+        hash_bytes_long(data, acc0)
+    }
+    mul_fold64(acc, FH_ARBITRARY0)
+}

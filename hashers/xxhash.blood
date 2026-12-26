@@ -1,0 +1,432 @@
+// Ported from xxhash-rust 0.8.21 (BSL-1.0): src/xxh32.rs, src/xxh64.rs, src/xxh3.rs,
+// src/const_xxh32.rs, src/const_xxh64.rs, src/const_xxh3.rs and src/xxh3_common.rs.
+// Scalar/reference paths only; no SIMD. Cross-checked against twox-hash 2.1.5 (MIT).
+namespace hashers
+
+//
+// XXH32
+//
+
+priv const XXH32_PRIME_1: u32 = 0x9E3779B1
+priv const XXH32_PRIME_2: u32 = 0x85EBCA77
+priv const XXH32_PRIME_3: u32 = 0xC2B2AE3D
+priv const XXH32_PRIME_4: u32 = 0x27D4EB2F
+priv const XXH32_PRIME_5: u32 = 0x165667B1
+
+@overflow(wrap)
+priv fn xxh32_round(acc: u32, input: u32) -> u32 {
+    (acc + input * XXH32_PRIME_2).rotate_left(13) * XXH32_PRIME_1
+}
+
+@overflow(wrap)
+priv fn xxh32_avalanche(input: u32) -> u32 {
+    let h: u32 = input
+    h ^= h >> 15
+    h *= XXH32_PRIME_2
+    h ^= h >> 13
+    h *= XXH32_PRIME_3
+    h ^= h >> 16
+    h
+}
+
+/// XXH32 of `data` with the given `seed`.
+@overflow(wrap)
+pub fn xxh32(data: [u8], seed: u32) -> u32 {
+    let n: u64 = data.len()
+    let result: u32 = n.to_u32()
+    let cursor: u64 = 0
+    if n >= 16 {
+        let v1: u32 = seed + XXH32_PRIME_1 + XXH32_PRIME_2
+        let v2: u32 = seed + XXH32_PRIME_2
+        let v3: u32 = seed
+        let v4: u32 = seed - XXH32_PRIME_1
+        while n - cursor >= 16 {
+            v1 = xxh32_round(v1, read_u32_le(data, cursor))
+            v2 = xxh32_round(v2, read_u32_le(data, cursor + 4))
+            v3 = xxh32_round(v3, read_u32_le(data, cursor + 8))
+            v4 = xxh32_round(v4, read_u32_le(data, cursor + 12))
+            cursor += 16
+        }
+        result += v1.rotate_left(1)
+            + v2.rotate_left(7)
+            + v3.rotate_left(12)
+            + v4.rotate_left(18)
+    } else {
+        result += seed + XXH32_PRIME_5
+    }
+    while n - cursor >= 4 {
+        result += read_u32_le(data, cursor) * XXH32_PRIME_3
+        cursor += 4
+        result = result.rotate_left(17) * XXH32_PRIME_4
+    }
+    while cursor < n {
+        result += data[cursor].to_u32() * XXH32_PRIME_5
+        cursor += 1
+        result = result.rotate_left(11) * XXH32_PRIME_1
+    }
+    xxh32_avalanche(result)
+}
+
+//
+// XXH64
+//
+
+priv const XXH64_PRIME_1: u64 = 0x9E3779B185EBCA87
+priv const XXH64_PRIME_2: u64 = 0xC2B2AE3D27D4EB4F
+priv const XXH64_PRIME_3: u64 = 0x165667B19E3779F9
+priv const XXH64_PRIME_4: u64 = 0x85EBCA77C2B2AE63
+priv const XXH64_PRIME_5: u64 = 0x27D4EB2F165667C5
+
+@overflow(wrap)
+priv fn xxh64_round(acc: u64, input: u64) -> u64 {
+    (acc + input * XXH64_PRIME_2).rotate_left(31) * XXH64_PRIME_1
+}
+
+@overflow(wrap)
+priv fn xxh64_merge_round(acc: u64, val: u64) -> u64 {
+    let h: u64 = acc ^ xxh64_round(0, val)
+    h * XXH64_PRIME_1 + XXH64_PRIME_4
+}
+
+@overflow(wrap)
+priv fn xxh64_avalanche(input: u64) -> u64 {
+    let h: u64 = input
+    h ^= h >> 33
+    h *= XXH64_PRIME_2
+    h ^= h >> 29
+    h *= XXH64_PRIME_3
+    h ^= h >> 32
+    h
+}
+
+/// XXH64 of `data` with the given `seed`.
+@overflow(wrap)
+pub fn xxh64(data: [u8], seed: u64) -> u64 {
+    let n: u64 = data.len()
+    let result: u64 = 0
+    let cursor: u64 = 0
+    if n >= 32 {
+        let v1: u64 = seed + XXH64_PRIME_1 + XXH64_PRIME_2
+        let v2: u64 = seed + XXH64_PRIME_2
+        let v3: u64 = seed
+        let v4: u64 = seed - XXH64_PRIME_1
+        while n - cursor >= 32 {
+            v1 = xxh64_round(v1, read_u64_le(data, cursor))
+            v2 = xxh64_round(v2, read_u64_le(data, cursor + 8))
+            v3 = xxh64_round(v3, read_u64_le(data, cursor + 16))
+            v4 = xxh64_round(v4, read_u64_le(data, cursor + 24))
+            cursor += 32
+        }
+        result = v1.rotate_left(1)
+            + v2.rotate_left(7)
+            + v3.rotate_left(12)
+            + v4.rotate_left(18)
+        result = xxh64_merge_round(result, v1)
+        result = xxh64_merge_round(result, v2)
+        result = xxh64_merge_round(result, v3)
+        result = xxh64_merge_round(result, v4)
+    } else {
+        result = seed + XXH64_PRIME_5
+    }
+    result += n
+    while n - cursor >= 8 {
+        result ^= xxh64_round(0, read_u64_le(data, cursor))
+        cursor += 8
+        result = result.rotate_left(27) * XXH64_PRIME_1 + XXH64_PRIME_4
+    }
+    if n - cursor >= 4 {
+        result ^= read_u32_le(data, cursor).to_u64() * XXH64_PRIME_1
+        cursor += 4
+        result = result.rotate_left(23) * XXH64_PRIME_2 + XXH64_PRIME_3
+    }
+    while cursor < n {
+        result ^= data[cursor].to_u64() * XXH64_PRIME_5
+        cursor += 1
+        result = result.rotate_left(11) * XXH64_PRIME_1
+    }
+    xxh64_avalanche(result)
+}
+
+//
+// XXH3 64-bit
+//
+
+priv const XXH3_SECRET_SIZE: u64 = 192
+priv const XXH3_SECRET_SIZE_MIN: u64 = 136
+priv const XXH3_MID_SIZE_MAX: u64 = 240
+priv const XXH3_STRIPE_LEN: u64 = 64
+priv const XXH3_SECRET_CONSUME_RATE: u64 = 8
+priv const XXH3_SECRET_MERGEACCS_START: u64 = 11
+priv const XXH3_SECRET_LASTACC_START: u64 = 7
+
+priv const XXH3_DEFAULT_SECRET: [u8; 192] = [
+    0xb8, 0xfe, 0x6c, 0x39, 0x23, 0xa4, 0x4b, 0xbe, 0x7c, 0x01, 0x81, 0x2c, 0xf7, 0x21, 0xad, 0x1c,
+    0xde, 0xd4, 0x6d, 0xe9, 0x83, 0x90, 0x97, 0xdb, 0x72, 0x40, 0xa4, 0xa4, 0xb7, 0xb3, 0x67, 0x1f,
+    0xcb, 0x79, 0xe6, 0x4e, 0xcc, 0xc0, 0xe5, 0x78, 0x82, 0x5a, 0xd0, 0x7d, 0xcc, 0xff, 0x72, 0x21,
+    0xb8, 0x08, 0x46, 0x74, 0xf7, 0x43, 0x24, 0x8e, 0xe0, 0x35, 0x90, 0xe6, 0x81, 0x3a, 0x26, 0x4c,
+    0x3c, 0x28, 0x52, 0xbb, 0x91, 0xc3, 0x00, 0xcb, 0x88, 0xd0, 0x65, 0x8b, 0x1b, 0x53, 0x2e, 0xa3,
+    0x71, 0x64, 0x48, 0x97, 0xa2, 0x0d, 0xf9, 0x4e, 0x38, 0x19, 0xef, 0x46, 0xa9, 0xde, 0xac, 0xd8,
+    0xa8, 0xfa, 0x76, 0x3f, 0xe3, 0x9c, 0x34, 0x3f, 0xf9, 0xdc, 0xbb, 0xc7, 0xc7, 0x0b, 0x4f, 0x1d,
+    0x8a, 0x51, 0xe0, 0x4b, 0xcd, 0xb4, 0x59, 0x31, 0xc8, 0x9f, 0x7e, 0xc9, 0xd9, 0x78, 0x73, 0x64,
+    0xea, 0xc5, 0xac, 0x83, 0x34, 0xd3, 0xeb, 0xc3, 0xc5, 0x81, 0xa0, 0xff, 0xfa, 0x13, 0x63, 0xeb,
+    0x17, 0x0d, 0xdd, 0x51, 0xb7, 0xf0, 0xda, 0x49, 0xd3, 0x16, 0x55, 0x26, 0x29, 0xd4, 0x68, 0x9e,
+    0x2b, 0x16, 0xbe, 0x58, 0x7d, 0x47, 0xa1, 0xfc, 0x8f, 0xf8, 0xb8, 0xd1, 0x7a, 0xd0, 0x31, 0xce,
+    0x45, 0xcb, 0x3a, 0x8f, 0x95, 0x16, 0x04, 0x28, 0xaf, 0xd7, 0xfb, 0xca, 0xbb, 0x4b, 0x40, 0x7e,
+]
+
+priv const XXH3_INIT_ACC: [u64; 8] = [
+    0x00000000C2B2AE3D,
+    0x9E3779B185EBCA87,
+    0xC2B2AE3D27D4EB4F,
+    0x165667B19E3779F9,
+    0x85EBCA77C2B2AE63,
+    0x0000000085EBCA77,
+    0x27D4EB2F165667C5,
+    0x000000009E3779B1,
+]
+
+@overflow(wrap)
+priv fn xxh3_avalanche(input: u64) -> u64 {
+    let h: u64 = input ^ (input >> 37)
+    let h2: u64 = h * 0x165667919E3779F9
+    h2 ^ (h2 >> 32)
+}
+
+@overflow(wrap)
+priv fn xxh3_strong_avalanche(input: u64, len: u64) -> u64 {
+    let h: u64 = input ^ input.rotate_left(49) ^ input.rotate_left(24)
+    let h2: u64 = h * 0x9FB21C651E98DF25
+    let h3: u64 = h2 ^ ((h2 >> 35) + len)
+    let h4: u64 = h3 * 0x9FB21C651E98DF25
+    h4 ^ (h4 >> 28)
+}
+
+@overflow(wrap)
+priv fn xxh3_mix16(data: [u8], at: u64, secret: [u8], secret_at: u64, seed: u64) -> u64 {
+    let input_lo: u64 = read_u64_le(data, at) ^ (read_u64_le(secret, secret_at) + seed)
+    let input_hi: u64 = read_u64_le(data, at + 8) ^ (read_u64_le(secret, secret_at + 8) - seed)
+    mul_fold64(input_lo, input_hi)
+}
+
+@overflow(wrap)
+priv fn xxh3_64_1to3(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    let combo: u32 = (data[0].to_u32() << 16)
+        | (data[n >> 1].to_u32() << 24)
+        | data[n - 1].to_u32()
+        | (n.to_u32() << 8)
+    let flip: u64 = (read_u32_le(secret, 0) ^ read_u32_le(secret, 4)).to_u64() + seed
+    xxh64_avalanche(combo.to_u64() ^ flip)
+}
+
+@overflow(wrap)
+priv fn xxh3_64_4to8(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    let s: u64 = seed ^ (seed.to_u32().swap_bytes().to_u64() << 32)
+    let input1: u32 = read_u32_le(data, 0)
+    let input2: u32 = read_u32_le(data, n - 4)
+    let flip: u64 = (read_u64_le(secret, 8) ^ read_u64_le(secret, 16)) - s
+    let input64: u64 = input2.to_u64() + (input1.to_u64() << 32)
+    xxh3_strong_avalanche(input64 ^ flip, n)
+}
+
+@overflow(wrap)
+priv fn xxh3_64_9to16(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    let flip1: u64 = (read_u64_le(secret, 24) ^ read_u64_le(secret, 32)) + seed
+    let flip2: u64 = (read_u64_le(secret, 40) ^ read_u64_le(secret, 48)) - seed
+    let input_lo: u64 = read_u64_le(data, 0) ^ flip1
+    let input_hi: u64 = read_u64_le(data, n - 8) ^ flip2
+    let acc: u64 = n
+        + input_lo.swap_bytes()
+        + input_hi
+        + mul_fold64(input_lo, input_hi)
+    xxh3_avalanche(acc)
+}
+
+priv fn xxh3_64_0to16(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    if n > 8 {
+        xxh3_64_9to16(data, seed, secret)
+    } else if n >= 4 {
+        xxh3_64_4to8(data, seed, secret)
+    } else if n > 0 {
+        xxh3_64_1to3(data, seed, secret)
+    } else {
+        xxh64_avalanche(seed ^ (read_u64_le(secret, 56) ^ read_u64_le(secret, 64)))
+    }
+}
+
+@overflow(wrap)
+priv fn xxh3_64_7to128(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    let acc: u64 = n * XXH64_PRIME_1
+    if n > 32 {
+        if n > 64 {
+            if n > 96 {
+                acc += xxh3_mix16(data, 48, secret, 96, seed)
+                acc += xxh3_mix16(data, n - 64, secret, 112, seed)
+            }
+            acc += xxh3_mix16(data, 32, secret, 64, seed)
+            acc += xxh3_mix16(data, n - 48, secret, 80, seed)
+        }
+        acc += xxh3_mix16(data, 16, secret, 32, seed)
+        acc += xxh3_mix16(data, n - 32, secret, 48, seed)
+    }
+    acc += xxh3_mix16(data, 0, secret, 0, seed)
+    acc += xxh3_mix16(data, n - 16, secret, 16, seed)
+    xxh3_avalanche(acc)
+}
+
+@overflow(wrap)
+priv fn xxh3_64_129to240(data: [u8], seed: u64, secret: [u8]) -> u64 {
+    let n: u64 = data.len()
+    let nb_rounds: u64 = n / 16
+    let acc: u64 = n * XXH64_PRIME_1
+    let idx: u64 = 0
+    while idx < 8 {
+        acc += xxh3_mix16(data, 16 * idx, secret, 16 * idx, seed)
+        idx += 1
+    }
+    acc = xxh3_avalanche(acc)
+    while idx < nb_rounds {
+        acc += xxh3_mix16(data, 16 * idx, secret, 16 * (idx - 8) + 3, seed)
+        idx += 1
+    }
+    acc += xxh3_mix16(data, n - 16, secret, XXH3_SECRET_SIZE_MIN - 17, seed)
+    xxh3_avalanche(acc)
+}
+
+@overflow(wrap)
+priv fn xxh3_accumulate_512(
+    mut acc: [u64; 8],
+    data: [u8],
+    data_at: u64,
+    secret: [u8],
+    secret_at: u64,
+) {
+    let idx: u64 = 0
+    while idx < 8 {
+        let data_val: u64 = read_u64_le(data, data_at + 8 * idx)
+        let data_key: u64 = data_val ^ read_u64_le(secret, secret_at + 8 * idx)
+        let slot: u64 = idx ^ 1
+        acc[slot] += data_val
+        acc[idx] += (data_key & 0xffff_ffff) * (data_key >> 32)
+        idx += 1
+    }
+}
+
+@overflow(wrap)
+priv fn xxh3_scramble_acc(mut acc: [u64; 8], secret: [u8], secret_at: u64) {
+    let idx: u64 = 0
+    while idx < 8 {
+        let key: u64 = read_u64_le(secret, secret_at + 8 * idx)
+        let acc_val: u64 = (acc[idx] ^ (acc[idx] >> 47)) ^ key
+        acc[idx] = acc_val * 0x9E3779B1
+        idx += 1
+    }
+}
+
+@overflow(wrap)
+priv fn xxh3_accumulate_loop(
+    mut acc: [u64; 8],
+    data: [u8],
+    data_at: u64,
+    secret: [u8],
+    secret_at: u64,
+    nb_stripes: u64,
+) {
+    let idx: u64 = 0
+    while idx < nb_stripes {
+        xxh3_accumulate_512(
+            mut acc,
+            data,
+            data_at + idx * XXH3_STRIPE_LEN,
+            secret,
+            secret_at + idx * XXH3_SECRET_CONSUME_RATE,
+        )
+        idx += 1
+    }
+}
+
+@overflow(wrap)
+priv fn xxh3_hash_long_internal_loop(mut acc: [u64; 8], data: [u8], secret: [u8]) -> [u64; 8] {
+    let n: u64 = data.len()
+    let nb_stripes: u64 = (secret.len() - XXH3_STRIPE_LEN) / XXH3_SECRET_CONSUME_RATE
+    let block_len: u64 = XXH3_STRIPE_LEN * nb_stripes
+    let nb_blocks: u64 = (n - 1) / block_len
+    let idx: u64 = 0
+    while idx < nb_blocks {
+        xxh3_accumulate_loop(mut acc, data, idx * block_len, secret, 0, nb_stripes)
+        xxh3_scramble_acc(mut acc, secret, secret.len() - XXH3_STRIPE_LEN)
+        idx += 1
+    }
+    let tail_stripes: u64 = ((n - 1) - (block_len * nb_blocks)) / XXH3_STRIPE_LEN
+    xxh3_accumulate_loop(mut acc, data, nb_blocks * block_len, secret, 0, tail_stripes)
+    xxh3_accumulate_512(
+        mut acc,
+        data,
+        n - XXH3_STRIPE_LEN,
+        secret,
+        secret.len() - XXH3_STRIPE_LEN - XXH3_SECRET_LASTACC_START,
+    )
+    acc
+}
+
+@overflow(wrap)
+priv fn xxh3_merge_accs(acc: [u64; 8], secret: [u8], result: u64) -> u64 {
+    let r: u64 = result
+    let idx: u64 = 0
+    while idx < 4 {
+        let acc_at: u64 = idx * 2
+        let sec_at: u64 = XXH3_SECRET_MERGEACCS_START + idx * 16
+        r += mul_fold64(
+            acc[acc_at] ^ read_u64_le(secret, sec_at),
+            acc[acc_at + 1] ^ read_u64_le(secret, sec_at + 8),
+        )
+        idx += 1
+    }
+    xxh3_avalanche(r)
+}
+
+@overflow(wrap)
+priv fn xxh3_64_long_impl(data: [u8], secret: [u8]) -> u64 {
+    let acc0: [u64; 8] = XXH3_INIT_ACC
+    let acc: [u64; 8] = xxh3_hash_long_internal_loop(mut acc0, data, secret)
+    xxh3_merge_accs(acc, secret, data.len() * XXH64_PRIME_1)
+}
+
+@overflow(wrap)
+priv fn xxh3_custom_secret(seed: u64) -> [u8; 192] {
+    let out: [u8; 192] = XXH3_DEFAULT_SECRET
+    let idx: u64 = 0
+    while idx < 12 {
+        let lo: u64 = read_u64_le(XXH3_DEFAULT_SECRET, idx * 16) + seed
+        let hi: u64 = read_u64_le(XXH3_DEFAULT_SECRET, idx * 16 + 8) - seed
+        let j: u64 = 0
+        while j < 8 {
+            out[idx * 16 + j] = (lo >> (j * 8)).to_u8()
+            out[idx * 16 + 8 + j] = (hi >> (j * 8)).to_u8()
+            j += 1
+        }
+        idx += 1
+    }
+    out
+}
+
+/// XXH3 64-bit hash of `data` with the given `seed`.
+pub fn xxh3_64(data: [u8], seed: u64) -> u64 {
+    let n: u64 = data.len()
+    if n <= 16 {
+        xxh3_64_0to16(data, seed, XXH3_DEFAULT_SECRET)
+    } else if n <= 128 {
+        xxh3_64_7to128(data, seed, XXH3_DEFAULT_SECRET)
+    } else if n <= XXH3_MID_SIZE_MAX {
+        xxh3_64_129to240(data, seed, XXH3_DEFAULT_SECRET)
+    } else if seed == 0 {
+        xxh3_64_long_impl(data, XXH3_DEFAULT_SECRET)
+    } else {
+        let secret: [u8; 192] = xxh3_custom_secret(seed)
+        xxh3_64_long_impl(data, secret)
+    }
+}
