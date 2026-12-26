@@ -1,0 +1,192 @@
+/// Benchmark workload for the `math` package: one fixed representative batch over every ported
+/// crate (num-complex, smawk, sketches-ddsketch, rand_distr). `bench_workload(iterations)`
+/// repeats the batch and returns a rolling checksum; `bench_all` drives it from `blood bench`.
+///
+/// Floating-point outputs are quantized to six decimal places before hashing so the checksum is
+/// stable across last-ulp differences between Blood's pure math and Rust's libm. For the
+/// RNG-dependent samplers the checksum hashes aggregate-statistic buckets (the RNGs differ:
+/// Blood uses SplitMix64, rand uses ChaCha12), while the workload itself performs the full
+/// number of draws.
+namespace math
+
+/// Rolling 64-bit checksum mixing step (identical to the Rust reference harness).
+@inline
+@overflow(wrap)
+priv fn bench_mix(h: u64, v: u64) -> u64 {
+    h ^ (v + 0x9e37_79b9_7f4a_7c15u64 + (h << 6) + (h >> 2))
+}
+
+/// Quantizes an `f64` to six decimal places (ties away from zero, matching Rust `round`).
+@inline
+priv fn bench_quantize(x: f64) -> i64 {
+    (x * 1_000_000.0).round().to_i64()
+}
+
+@inline
+priv fn bench_mix_f64(h: u64, x: f64) -> u64 {
+    bench_mix(h, bench_quantize(x).to_u64())
+}
+
+/// Complex arithmetic over a fixed batch: `new`, `from_polar`, `mul`, `add`, `div`, `sub`,
+/// `conj`, `norm`, `arg`, `norm_sqr`.
+priv fn bench_complex(it: u64) -> u64 {
+    let offset: f64 = (it % 17u64).to_f64() * 0.03125
+    let z: math.Complex = math.Complex.new(1.5 + offset, 2.25 - offset * 0.5)
+    let w: math.Complex = math.Complex.new(3.0, -4.0)
+    let divisor: math.Complex = math.Complex.new(2.0 + offset, 1.5)
+    let acc: math.Complex = math.Complex.new(0.0, 0.0)
+    for k in 0..32 {
+        let t: f64 = k.to_f64() * 0.1
+        let p: math.Complex = math.Complex.from_polar(1.0 + t, t)
+        let q: math.Complex = p.mul(z).add(w)
+        let r: math.Complex = q.div(divisor)
+        acc = acc.add(r)
+        acc = acc.sub(p.conj())
+    }
+    let polar: math.Complex = math.Complex.from_polar(acc.norm(), acc.arg())
+    let h: u64 = 0
+    h = bench_mix_f64(h, acc.re)
+    h = bench_mix_f64(h, acc.im)
+    h = bench_mix_f64(h, polar.re)
+    h = bench_mix_f64(h, polar.im)
+    h = bench_mix_f64(h, acc.norm_sqr())
+    bench_mix_f64(h, acc.norm())
+}
+
+/// Builds the totally monotone `n x n` matrix `(2*i - j + shift)^2` (a Monge matrix).
+priv fn bench_matrix(n: u64, shift: i64) -> Vec<Vec<i64>> {
+    let m: Vec<Vec<i64>> = Vec.with_capacity<Vec<i64>>(n)
+    for i in 0..n {
+        let row: Vec<i64> = Vec.with_capacity<i64>(n)
+        for j in 0..n {
+            let d: i64 = 2 * i.to_i64() - j.to_i64() + shift
+            row.push(d * d)
+        }
+        m.push(row)
+    }
+    m
+}
+
+/// SMAWK `row_minima` and `column_minima` on 64x64 and 128x128 totally monotone matrices.
+priv fn bench_smawk(it: u64) -> u64 {
+    let shift: i64 = (it % 5u64).to_i64() - 2i64
+    let m64: Vec<Vec<i64>> = bench_matrix(64u64, shift)
+    let r64: Vec<u64> = math.row_minima(m64)
+    let c64: Vec<u64> = math.column_minima(m64)
+    let m128: Vec<Vec<i64>> = bench_matrix(128u64, shift)
+    let r128: Vec<u64> = math.row_minima(m128)
+    let c128: Vec<u64> = math.column_minima(m128)
+    let h: u64 = 0
+    for x in r64 {
+        h = bench_mix(h, x)
+    }
+    for x in c64 {
+        h = bench_mix(h, x)
+    }
+    for x in r128 {
+        h = bench_mix(h, x)
+    }
+    for x in c128 {
+        h = bench_mix(h, x)
+    }
+    h
+}
+
+/// DDSketch: two sketches of 256 values each (mixed signs and magnitudes), zero, merge,
+/// count and quantiles.
+priv fn bench_ddsketch(it: u64) -> u64 fails { math.Error } {
+    let a: math.DDSketch = math.DDSketch.new(0.01)?
+    let b: math.DDSketch = math.DDSketch.new(0.01)?
+    let tweak: f64 = (it % 7u64).to_f64() * 0.001
+    for k in 0..256 {
+        let v: f64 = ((k % 129u64).to_f64() - 64.0) * 0.25 + tweak
+        a.add(v)
+    }
+    for k in 0..256 {
+        let v: f64 = ((k % 97u64) + 1u64).to_f64() * 0.5
+        b.add(v)
+    }
+    a.add(0.0)
+    a.merge(b)?
+    let qs: [f64; 7] = [0.0, 0.25, 0.5, 0.75, 0.9, 0.99, 1.0]
+    let h: u64 = 0
+    h = bench_mix(h, a.count())
+    for k in 0..7 {
+        h = bench_mix_f64(h, a.quantile(qs[k]))
+    }
+    bench_mix_f64(h, b.quantile(0.5))
+}
+
+@inline
+priv fn bench_mix_bucket(h: u64, ok: bool) -> u64 {
+    if ok { bench_mix(h, 1u64) } else { bench_mix(h, 0u64) }
+}
+
+/// rand_distr: 1000 draws each of uniform, normal, exponential, Bernoulli, Poisson and two
+/// Gamma shapes from one seeded `std.rand.Rng`, folded into aggregate-statistic buckets.
+priv fn bench_distributions(it: u64) -> u64 {
+    let rng: std.rand.Rng = std.rand.seeded(0x9e37_79b9_7f4a_7c15u64 ^ it)
+    let n: u64 = 1000
+    let sum_u: f64 = 0.0
+    let sum_n: f64 = 0.0
+    let sum_e: f64 = 0.0
+    let sum_p: f64 = 0.0
+    let sum_g: f64 = 0.0
+    let sum_gs: f64 = 0.0
+    let hits: u64 = 0
+    for _ in 0..n {
+        sum_u += math.uniform(mut rng, 0.0, 1.0)
+        sum_n += math.normal(mut rng, 0.0, 1.0)
+        sum_e += math.exponential(mut rng, 1.0)
+        if math.bernoulli(mut rng, 0.3) {
+            hits += 1
+        }
+        sum_p += math.poisson(mut rng, 3.0).to_f64()
+        sum_g += math.gamma(mut rng, 2.0, 2.0)
+        sum_gs += math.gamma(mut rng, 0.5, 2.0)
+    }
+    let nf: f64 = n.to_f64()
+    let mean_u: f64 = sum_u / nf
+    let mean_n: f64 = sum_n / nf
+    let mean_e: f64 = sum_e / nf
+    let mean_p: f64 = sum_p / nf
+    let mean_g: f64 = sum_g / nf
+    let mean_gs: f64 = sum_gs / nf
+    let mean_h: f64 = hits.to_f64() / nf
+    let h: u64 = 0
+    h = bench_mix_bucket(h, mean_u > 0.45 && mean_u < 0.55)
+    h = bench_mix_bucket(h, mean_n > -0.2 && mean_n < 0.2)
+    h = bench_mix_bucket(h, mean_e > 0.8 && mean_e < 1.2)
+    h = bench_mix_bucket(h, mean_h > 0.2 && mean_h < 0.4)
+    h = bench_mix_bucket(h, mean_p > 2.7 && mean_p < 3.3)
+    h = bench_mix_bucket(h, mean_g > 3.5 && mean_g < 4.5)
+    bench_mix_bucket(h, mean_gs > 0.7 && mean_gs < 1.3)
+}
+
+/// One fixed batch covering all four source crates.
+priv fn bench_batch(it: u64) -> u64 {
+    let batch: u64 = 0
+    batch = bench_mix(batch, bench_complex(it))
+    batch = bench_mix(batch, bench_smawk(it))
+    batch = bench_mix(batch, bench_ddsketch(it) ?? 0u64)
+    batch = bench_mix(batch, bench_distributions(it))
+    batch
+}
+
+/// Runs the fixed batch `iterations` times and returns the rolling checksum.
+pub fn bench_workload(iterations: u64) -> u64 {
+    let checksum: u64 = 0
+    for it in 0..iterations {
+        checksum = bench_mix(checksum, bench_batch(it))
+    }
+    checksum
+}
+
+/// `blood bench` entry point.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let checksum: u64 = 0
+    while b.step() {
+        checksum = bench_workload(1u64)
+    }
+    checksum
+}

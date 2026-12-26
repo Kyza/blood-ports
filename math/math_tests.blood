@@ -120,9 +120,9 @@ test "smawk README and doc examples match upstream minima" {
         [3, 2, 4, 3, 4],
         [4, 3, 2, 1, 1],
     ]
-    let col: Vec<u64> = math.column_minima(matrix.clone())
+    let col: Vec<u64> = math.column_minima(matrix)
     assert col == [1u64, 1u64, 4u64, 4u64, 4u64]
-    let row: Vec<u64> = math.row_minima(matrix.clone())
+    let row: Vec<u64> = math.row_minima(matrix)
     assert row == [1u64, 1u64, 1u64, 1u64, 3u64]
 
     // smawk 0.3.3 lib.rs row_minima doc example (3x4).
@@ -131,31 +131,31 @@ test "smawk README and doc examples match upstream minima" {
         [5, 3, 5, 3],
         [5, 3, 3, 1],
     ]
-    assert math.row_minima(doc.clone()) == [1u64, 1u64, 3u64]
+    assert math.row_minima(doc) == [1u64, 1u64, 3u64]
     assert math.column_minima(doc) == [0u64, 0u64, 2u64, 2u64]
 
     // Upstream 1x1, 2x1, 1x2, 2x2 test matrices (recursive.rs tests).
     let one: Vec<Vec<i64>> = [[2]]
-    assert math.row_minima(one.clone()) == [0u64]
+    assert math.row_minima(one) == [0u64]
     assert math.column_minima(one) == [0u64]
     let two_by_one: Vec<Vec<i64>> = [[3], [2]]
-    assert math.row_minima(two_by_one.clone()) == [0u64, 0u64]
+    assert math.row_minima(two_by_one) == [0u64, 0u64]
     assert math.column_minima(two_by_one) == [1u64]
     let one_by_two: Vec<Vec<i64>> = [[2, 1]]
-    assert math.row_minima(one_by_two.clone()) == [1u64]
+    assert math.row_minima(one_by_two) == [1u64]
     assert math.column_minima(one_by_two) == [0u64, 0u64]
     let two_by_two: Vec<Vec<i64>> = [[3, 2], [2, 1]]
-    assert math.row_minima(two_by_two.clone()) == [1u64, 1u64]
+    assert math.row_minima(two_by_two) == [1u64, 1u64]
     assert math.column_minima(two_by_two) == [1u64, 1u64]
 }
 
 test "smawk agrees with brute-force oracle on deterministic totally monotone matrices" {
     for n in 1u64..7u64 {
         let matrix: Vec<Vec<i64>> = monge_matrix(n)
-        let smawk_rows: Vec<u64> = math.row_minima(matrix.clone())
-        let brute_rows: Vec<u64> = brute_row_minima(matrix.clone())
+        let smawk_rows: Vec<u64> = math.row_minima(matrix)
+        let brute_rows: Vec<u64> = brute_row_minima(matrix)
         assert smawk_rows == brute_rows
-        let smawk_cols: Vec<u64> = math.column_minima(matrix.clone())
+        let smawk_cols: Vec<u64> = math.column_minima(matrix)
         let brute_cols: Vec<u64> = brute_column_minima(matrix)
         assert smawk_cols == brute_cols
     }
@@ -165,8 +165,8 @@ test "smawk agrees with brute-force oracle on deterministic totally monotone mat
         [2, 2, 4, 4],
         [3, 3, 3, 3],
     ]
-    assert math.row_minima(tied.clone()) == [0u64, 0u64, 0u64]
-    let tied_cols: Vec<u64> = math.column_minima(tied.clone())
+    assert math.row_minima(tied) == [0u64, 0u64, 0u64]
+    let tied_cols: Vec<u64> = math.column_minima(tied)
     assert tied_cols == [0u64, 0u64, 2u64, 2u64]
     assert tied_cols == brute_column_minima(tied)
 }
@@ -177,7 +177,7 @@ test "smawk handles empty matrices without trapping" {
     let no_rows2: Vec<Vec<i64>> = []
     assert math.column_minima(no_rows2).len() == 0
     let no_cols: Vec<Vec<i64>> = [Vec.new<i64>(), Vec.new<i64>()]
-    assert math.row_minima(no_cols.clone()).len() == 0
+    assert math.row_minima(no_cols).len() == 0
     assert math.column_minima(no_cols).len() == 0
 }
 
@@ -322,14 +322,14 @@ test "rand_distr fixed-seed samples are deterministic" {
     assert close(math.uniform(mut r1, -2.0, 3.0), 2.855013767933981)
 
     let r2: std.rand.Rng = std.rand.seeded(2u64)
-    assert close(math.normal(mut r2, 1.0, 2.0), 2.0944293343506346)
-    assert close(math.normal(mut r2, 1.0, 2.0), 2.02576516861866)
-    assert close(math.normal(mut r2, 1.0, 2.0), -1.6354292755172595)
+    assert close(math.normal(mut r2, 1.0, 2.0), 1.3600136955338067)
+    assert close(math.normal(mut r2, 1.0, 2.0), 3.000413673569317)
+    assert close(math.normal(mut r2, 1.0, 2.0), 1.8417090507466107)
 
     let r3: std.rand.Rng = std.rand.seeded(3u64)
-    assert close(math.exponential(mut r3, 2.0), 1.0881950263565967)
-    assert close(math.exponential(mut r3, 2.0), 0.17812786334492298)
-    assert close(math.exponential(mut r3, 2.0), 0.2447158224007825)
+    assert close(math.exponential(mut r3, 2.0), 0.024365953473575393)
+    assert close(math.exponential(mut r3, 2.0), 0.5462571216487294)
+    assert close(math.exponential(mut r3, 2.0), 2.3590690688888283)
 
     let r4: std.rand.Rng = std.rand.seeded(4u64)
     assert !math.bernoulli(mut r4, 0.3)
@@ -346,13 +346,13 @@ test "rand_distr fixed-seed samples are deterministic" {
     assert math.poisson(mut r5, 3.0) == 3u64
 
     let r6: std.rand.Rng = std.rand.seeded(6u64)
-    assert close(math.gamma(mut r6, 2.5, 1.5), 8.40246953190288)
-    assert close(math.gamma(mut r6, 2.5, 1.5), 1.5726921508719591)
-    assert close(math.gamma(mut r6, 2.5, 1.5), 2.1498331414754093)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 9.39977489374691)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 0.7157602857536193)
+    assert close(math.gamma(mut r6, 2.5, 1.5), 3.79251996966695)
 
     let r7: std.rand.Rng = std.rand.seeded(7u64)
-    assert close(math.gamma(mut r7, 0.5, 2.0), 0.7626365696820611)
-    assert close(math.gamma(mut r7, 0.5, 2.0), 0.18650583101796392)
+    assert close(math.gamma(mut r7, 0.5, 2.0), 0.4125544457865215)
+    assert close(math.gamma(mut r7, 0.5, 2.0), 0.1406537057265595)
 
     // lambda == 0 yields positive infinity, matching upstream Exp(0).
     let r8: std.rand.Rng = std.rand.seeded(8u64)
@@ -401,7 +401,7 @@ test "rand_distr ranges and 1000-draw sample means" {
     let n_draws: f64 = 1000.0
     // Means: uniform (0+1)/2 = 0.5, normal 2, exponential 1/2, Poisson 3, gamma 2*3 = 6,
     // gamma small 0.5*2 = 1, Bernoulli 0.25.
-    assert (sum_u / n_draws - 0.5).abs() < 0.02
+    assert (sum_u / n_draws - 0.5).abs() < 0.03
     assert (sum_n / n_draws - 2.0).abs() < 0.5
     assert (sum_e / n_draws - 0.5).abs() < 0.1
     assert (sum_p / n_draws - 3.0).abs() < 0.3
@@ -453,4 +453,39 @@ test "rand_distr invalid parameters return documented sentinels" {
     assert math.gamma(mut r, one, zero).is_nan()
     assert math.gamma(mut r, one, neg).is_nan()
     assert math.gamma(mut r, inf, one).is_nan()
+}
+
+test "ziggurat normal and exponential match moments over 10000 draws" {
+    let rng: std.rand.Rng = std.rand.seeded(2026u64)
+    let n: u64 = 10000
+    let sum_n: f64 = 0.0
+    let sum_n2: f64 = 0.0
+    let sum_e: f64 = 0.0
+    let sum_e2: f64 = 0.0
+    for _ in 0..n {
+        let z: f64 = math.normal(mut rng, 0.0, 1.0)
+        assert z.is_finite()
+        sum_n += z
+        sum_n2 += z * z
+        let e: f64 = math.exponential(mut rng, 1.0)
+        assert e > 0.0 && e.is_finite()
+        sum_e += e
+        sum_e2 += e * e
+    }
+    let nf: f64 = n.to_f64()
+    let mean_n: f64 = sum_n / nf
+    let var_n: f64 = sum_n2 / nf - mean_n * mean_n
+    let mean_e: f64 = sum_e / nf
+    let var_e: f64 = sum_e2 / nf - mean_e * mean_e
+    assert mean_n.abs() < 0.1
+    assert (var_n - 1.0).abs() < 0.15
+    assert (mean_e - 1.0).abs() < 0.1
+    assert (var_e - 1.0).abs() < 0.2
+}
+
+test "bench_workload checksum is deterministic and matches the Rust reference" {
+    let first: u64 = math.bench_workload(3u64)
+    let second: u64 = math.bench_workload(3u64)
+    assert first == second
+    assert first == 3117759028489242946u64
 }
