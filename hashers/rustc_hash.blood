@@ -1,0 +1,70 @@
+// Ported from rustc-hash 2.1.5 (Apache-2.0 OR MIT): src/lib.rs
+// (`FxHasher`, `hash_bytes`, `multiply_mix`, `add_to_hash`, `finish`).
+// `rustc_hash64` is the 64-bit pointer-width configuration (`K = 0xf1357aea2e62a9c5`,
+// finish `rotate_left(26)`); `rustc_hash32` is the 32-bit pointer-width configuration
+// (`K = 0x93d765dd`, `write_u64` mixes low then high 32 bits, finish
+// `rotate_left(15) ^ hash`). The wide `multiply_mix` path used on x86_64/aarch64 is ported;
+// the narrow 32-bit `multiply_mix` fallback is not.
+namespace hashers
+
+priv const RUSTC_HASH_K64: u64 = 0xf1357aea2e62a9c5
+priv const RUSTC_HASH_K32: u32 = 0x93d765dd
+priv const RUSTC_HASH_SEED1: u64 = 0x243f6a8885a308d3
+priv const RUSTC_HASH_SEED2: u64 = 0x13198a2e03707344
+priv const RUSTC_HASH_ZERO_COLLAPSE: u64 = 0xa4093822299f31d0
+
+/// Compresses a byte slice into one `u64` (rustc-hash 2.1.5 `hash_bytes`).
+@overflow(wrap)
+priv fn rustc_hash_bytes(data: [u8]) -> u64 {
+    let len: u64 = data.len()
+    let s0: u64 = RUSTC_HASH_SEED1
+    let s1: u64 = RUSTC_HASH_SEED2
+    if len <= 16 {
+        if len >= 8 {
+            s0 ^= read_u64_le(data, 0)
+            s1 ^= read_u64_le(data, len - 8)
+        } else if len >= 4 {
+            s0 ^= read_u32_le(data, 0).to_u64()
+            s1 ^= read_u32_le(data, len - 4).to_u64()
+        } else if len > 0 {
+            let lo: u8 = data[0]
+            let mid: u8 = data[len / 2]
+            let hi: u8 = data[len - 1]
+            s0 ^= lo.to_u64()
+            s1 ^= (hi.to_u64() << 8) | mid.to_u64()
+        }
+    } else {
+        let chunks: u64 = (len - 1) / 16
+        let off: u64 = 0
+        let idx: u64 = 0
+        while idx < chunks {
+            let x: u64 = read_u64_le(data, off)
+            let y: u64 = read_u64_le(data, off + 8)
+            let t: u64 = mul_fold64(s0 ^ x, RUSTC_HASH_ZERO_COLLAPSE ^ y)
+            s0 = s1
+            s1 = t
+            off += 16
+            idx += 1
+        }
+        s0 ^= read_u64_le(data, len - 16)
+        s1 ^= read_u64_le(data, len - 8)
+    }
+    mul_fold64(s0, s1) ^ len
+}
+
+/// rustc-hash 2.1.5 `FxHasher` on a 64-bit target.
+@overflow(wrap)
+pub fn rustc_hash64(data: [u8]) -> u64 {
+    let digest: u64 = rustc_hash_bytes(data)
+    let state: u64 = digest * RUSTC_HASH_K64
+    state.rotate_left(26)
+}
+
+/// rustc-hash 2.1.5 `FxHasher` on a 32-bit target.
+@overflow(wrap)
+pub fn rustc_hash32(data: [u8]) -> u32 {
+    let digest: u64 = rustc_hash_bytes(data)
+    let state0: u32 = digest.to_u32() * RUSTC_HASH_K32
+    let state1: u32 = (state0 + (digest >> 32).to_u32()) * RUSTC_HASH_K32
+    state1.rotate_left(15) ^ state1
+}

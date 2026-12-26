@@ -146,3 +146,33 @@ test "fxhash empty and multi-byte vectors" {
     assert hashers.fxhash64(long) == 11880872753734967016u64
     assert hashers.fxhash32(long) == 2428611823u32
 }
+
+//
+// rustc-hash 2.1.5
+//
+
+test "rustc_hash empty and multi-byte vectors" {
+    // Upstream `hash_bytes` test vectors exist as constants (for example empty wide =
+    // 13552182361643986041); these are the full FxHasher write+finish results over those
+    // byte inputs for the 64-bit and 32-bit pointer-width configurations.
+    assert hashers.rustc_hash64(b"") == 17606491139363777937u64
+    assert hashers.rustc_hash32(b"") == 4033585639u32
+    assert hashers.rustc_hash64(b"abc") == 16703778344493195583u64
+    assert hashers.rustc_hash32(b"abc") == 89045616u32
+    assert hashers.rustc_hash64(b"hello") == 1518676280042383076u64
+    assert hashers.rustc_hash32(b"hello") == 3751885538u32
+    assert hashers.rustc_hash64(b"to be or not to be") == 18302250639190421429u64
+    assert hashers.rustc_hash32(b"to be or not to be") == 3209205967u32
+}
+
+test "rustc_hash long input vectors" {
+    let block32: [u8; 32] = b"0123456789abcdef0123456789abcdef"
+    assert hashers.rustc_hash64(block32) == 16412526837267632501u64
+    assert hashers.rustc_hash32(block32) == 1538664098u32
+    let block64: [u8; 64] = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert hashers.rustc_hash64(block64) == 2998055575925906567u64
+    assert hashers.rustc_hash32(block64) == 1949134703u32
+    let long: Vec<u8> = seq_bytes(2048)
+    assert hashers.rustc_hash64(long) == 1990375610644014280u64
+    assert hashers.rustc_hash32(long) == 1848516385u32
+}
