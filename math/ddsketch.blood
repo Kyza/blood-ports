@@ -13,7 +13,7 @@
 namespace math
 
 /// Errors raised by `DDSketch.new` and `DDSketch.merge`.
-@derive(Eq)
+@derive(Copy, Eq)
 pub enum Error {
     /// `relative_accuracy` was not in the open interval `(0, 1)`.
     InvalidRelativeAccuracy
@@ -32,26 +32,47 @@ priv fn BinStore.new() -> BinStore {
     BinStore { keys: Vec.new<i64>(), counts: Vec.new<u64>(), total: 0u64 }
 }
 
-/// Adds `count` occurrences to bin `key`, keeping `keys` sorted.
+/// Adds `count` occurrences to bin `key`, keeping `keys` sorted. Fast path for appending the
+/// largest key or matching the current largest key; binary search otherwise.
 priv fn BinStore.add_count(mut s: BinStore, key: i64, count: u64) {
     let n: u64 = s.keys.len()
-    let pos: u64 = 0
-    while pos < n && s.keys[pos] < key {
-        pos += 1
+    if n > 0 {
+        let last: i64 = s.keys[n - 1]
+        if key == last {
+            s.counts[n - 1] += count
+            s.total += count
+            return
+        }
+        if key > last {
+            s.keys.push(key)
+            s.counts.push(count)
+            s.total += count
+            return
+        }
     }
-    if pos < n && s.keys[pos] == key {
-        s.counts[pos] += count
+    let lo: u64 = 0
+    let hi: u64 = n
+    while lo < hi {
+        let mid: u64 = lo + (hi - lo) / 2
+        if s.keys[mid] < key {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    if lo < n && s.keys[lo] == key {
+        s.counts[lo] += count
     } else {
         s.keys.push(key)
         s.counts.push(count)
         let i: u64 = n
-        while i > pos {
+        while i > lo {
             s.keys[i] = s.keys[i - 1]
             s.counts[i] = s.counts[i - 1]
             i -= 1
         }
-        s.keys[pos] = key
-        s.counts[pos] = count
+        s.keys[lo] = key
+        s.counts[lo] = count
     }
     s.total += count
 }

@@ -30,12 +30,12 @@ pub fn uniform(mut rng: std.rand.Rng, low: f64, high: f64) -> f64 {
 }
 
 /// A normal variate with `mean` and standard deviation `std_dev`, or `NaN` when `std_dev` is
-/// negative or non-finite.
+/// negative or non-finite. Uses the ZIGNOR ziggurat standard normal (rand_distr 0.6.0).
 pub fn normal(mut rng: std.rand.Rng, mean: f64, std_dev: f64) -> f64 {
     if !(std_dev >= 0.0) || !std_dev.is_finite() {
         return std.f64.NAN
     }
-    mean + std_dev * rng.normal()
+    mean + std_dev * standard_normal(mut rng)
 }
 
 /// A strictly positive uniform draw in `(0, 1)`, matching rand's `Open01`.
@@ -48,7 +48,8 @@ priv fn open01(mut rng: std.rand.Rng) -> f64 {
 }
 
 /// An exponential variate with rate `lambda` (mean `1 / lambda`). Returns `+infinity` for
-/// `lambda == 0` (matching upstream) and `NaN` for negative or non-finite `lambda`.
+/// `lambda == 0` (matching upstream) and `NaN` for negative or non-finite `lambda`. Uses the
+/// ZIGNOR ziggurat `Exp(1)` sampler (rand_distr 0.6.0 `Exp1`).
 pub fn exponential(mut rng: std.rand.Rng, lambda: f64) -> f64 {
     if !(lambda >= 0.0) || !lambda.is_finite() {
         return std.f64.NAN
@@ -56,7 +57,23 @@ pub fn exponential(mut rng: std.rand.Rng, lambda: f64) -> f64 {
     if lambda == 0.0 {
         return std.f64.INFINITY
     }
-    -std.f64.ln(open01(mut rng)) / lambda
+    standard_exponential(mut rng) * (1.0 / lambda)
+}
+
+/// Marsaglia-Tsang inner loop of `GammaLargeShape::sample_unscaled` (rand_distr 0.6.0).
+priv fn gamma_large_unscaled(mut rng: std.rand.Rng, d: f64, c: f64) -> f64 {
+    loop {
+        let x: f64 = standard_normal(mut rng)
+        let v_cbrt: f64 = 1.0 + c * x
+        if v_cbrt > 0.0 {
+            let v: f64 = v_cbrt * v_cbrt * v_cbrt
+            let u: f64 = open01(mut rng)
+            let x_sqr: f64 = x * x
+            if u < 1.0 - 0.0331 * x_sqr * x_sqr || u.ln() < 0.5 * x_sqr + d * (1.0 - v + v.ln()) {
+                return v
+            }
+        }
+    }
 }
 
 /// A Bernoulli trial with success probability `p`; clamps `p` outside `[0, 1]` (`false` for
@@ -87,31 +104,26 @@ pub fn poisson(mut rng: std.rand.Rng, lambda: f64) -> u64 {
     k
 }
 
-/// A gamma variate with `shape` and `scale` via Marsaglia and Tsang (2000). Returns `NaN`
-/// unless `shape > 0` and `scale > 0` are both finite.
+/// A gamma variate with `shape` and `scale` via Marsaglia and Tsang (2000), matching
+/// rand_distr 0.6.0 `GammaLargeShape`/`GammaSmallShape`. Returns `NaN` unless `shape > 0` and
+/// `scale > 0` are both finite.
 pub fn gamma(mut rng: std.rand.Rng, shape: f64, scale: f64) -> f64 {
     if !(shape > 0.0) || !(scale > 0.0) || !shape.is_finite() || !scale.is_finite() {
         return std.f64.NAN
     }
     if shape == 1.0 {
-        return exponential(mut rng, 1.0 / scale)
+        return standard_exponential(mut rng) * scale
     }
     if shape < 1.0 {
-        let g: f64 = gamma(mut rng, shape + 1.0, scale)
-        return g * std.f64.pow(open01(mut rng), 1.0 / shape)
+        let u: f64 = open01(mut rng)
+        let d: f64 = shape + 1.0 - 1.0 / 3.0
+        let c: f64 = 1.0 / (9.0 * d).sqrt()
+        let v: f64 = gamma_large_unscaled(mut rng, d, c)
+        let b: f64 = std.f64.pow(u, 1.0 / shape)
+        return (v * b * d) * scale
     }
     let d: f64 = shape - 1.0 / 3.0
     let c: f64 = 1.0 / (9.0 * d).sqrt()
-    loop {
-        let x: f64 = rng.normal()
-        let v_cbrt: f64 = 1.0 + c * x
-        if v_cbrt > 0.0 {
-            let v: f64 = v_cbrt * v_cbrt * v_cbrt
-            let u: f64 = open01(mut rng)
-            let x_sqr: f64 = x * x
-            if u < 1.0 - 0.0331 * x_sqr * x_sqr || u.ln() < 0.5 * x_sqr + d * (1.0 - v + v.ln()) {
-                return v * d * scale
-            }
-        }
-    }
+    let v: f64 = gamma_large_unscaled(mut rng, d, c)
+    v * (d * scale)
 }
