@@ -1,0 +1,609 @@
+/// Apple property list (`plist`) XML and binary-bplist00 reader/writer.
+///
+/// Ported from plist 1.11.0 (MIT), Copyright (c) 2015 Edward Barnard.
+/// Supported XML elements: plist, dict, array, key, string, integer, real,
+/// true, false, data (RFC 4648 base64 via std.enc), date (kept as its raw
+/// ISO-8601 text). XML declarations, doctypes, comments, CDATA and entities
+/// are handled.
+///
+/// Binary subset: bplist00 trailer/offset table, booleans, 1/2/4/8-byte
+/// integers, f32/f64 reals, data, ASCII/UTF-8 strings, arrays and dicts.
+/// Unsupported binary tag types (null/fill, 16-byte integers, dates, UTF-16
+/// strings, UIDs) fail with `Error.UnsupportedObject`.
+namespace formats
+
+/// Any decoded plist value.
+pub enum Value {
+    String { value: str },
+    Integer { value: i64 },
+    Real { value: f64 },
+    Bool { value: bool },
+    Data { value: Vec<u8> },
+    Date { value: str },
+    Array { items: Vec<Value> },
+    Dict { keys: Vec<str>, values: Vec<Value> },
+}
+
+/// Whether `pat` occurs in `text` at byte offset `pos`.
+priv fn starts_at(text: str, pos: u64, pat: str) -> bool {
+    let n: u64 = text.len()
+    let m: u64 = pat.len()
+    if pos > n || n - pos < m { return false }
+    for i in 0..m {
+        if text.byte(pos + i) != pat.byte(i) { return false }
+    }
+    true
+}
+
+/// First occurrence of `pat` in `text` at or after `from`.
+priv fn find_at(text: str, pat: str, from: u64) -> Option<u64> {
+    try { .Some(std.text.find_from(text, pat, from)?) } catch {
+        std.NotFound { .. } => .None,
+    }
+}
+
+/// Cursor over an XML plist document.
+priv struct XmlReader {
+    priv src: str
+    priv pos: u64
+}
+
+priv fn XmlReader.skip_ws(mut r: XmlReader) {
+    let n: u64 = r.src.len()
+    while r.pos < n {
+        let b: u8 = r.src.byte(r.pos)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            r.pos += 1
+        } else {
+            break
+        }
+    }
+}
+
+/// Skips whitespace, comments, processing instructions and doctypes.
+priv fn XmlReader.skip_misc(mut r: XmlReader) {
+    loop {
+        r.skip_ws()
+        if r.pos >= r.src.len() { break }
+        if starts_at(r.src, r.pos, "<!--") {
+            let found: Option<u64> = find_at(r.src, "-->", r.pos + 4)
+            let .Some(end) = found else { r.pos = r.src.len(); break }
+            r.pos = end + 3
+        } else if starts_at(r.src, r.pos, "<?") {
+            let found: Option<u64> = find_at(r.src, "?>", r.pos + 2)
+            let .Some(end) = found else { r.pos = r.src.len(); break }
+            r.pos = end + 2
+        } else if starts_at(r.src, r.pos, "<!") {
+            let found: Option<u64> = find_at(r.src, ">", r.pos + 2)
+            let .Some(end) = found else { r.pos = r.src.len(); break }
+            r.pos = end + 1
+        } else {
+            break
+        }
+    }
+}
+
+/// Reads an opening tag; returns `(tag_name, self_closing)`.
+priv fn XmlReader.read_open_tag(mut r: XmlReader) -> (str, bool) fails { Error } {
+    let src: str = r.src
+    let n: u64 = src.len()
+    if r.pos >= n || src.byte(r.pos) != '<' { fail Error.InvalidXml }
+    let start: u64 = r.pos + 1
+    if start >= n { fail Error.InvalidXml }
+    let b1: u8 = src.byte(start)
+    if b1 == '/' || b1 == '!' || b1 == '?' { fail Error.InvalidXml }
+    let name_end: u64 = start
+    while name_end < n {
+        let b: u8 = src.byte(name_end)
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '>' || b == '/' { break }
+        name_end += 1
+    }
+    if name_end == start { fail Error.InvalidXml }
+    let name: str = src[start..name_end].clone()
+    let found: Option<u64> = find_at(src, ">", name_end)
+    let .Some(gt) = found else { fail Error.InvalidXml }
+    let self_closing: bool = gt > start && src.byte(gt - 1) == '/'
+    r.pos = gt + 1
+    (name, self_closing)
+}
+
+/// Reads a closing tag and returns its name.
+priv fn XmlReader.read_close_tag(mut r: XmlReader) -> str fails { Error } {
+    let src: str = r.src
+    if !starts_at(src, r.pos, "</") { fail Error.InvalidXml }
+    let name_start: u64 = r.pos + 2
+    let found: Option<u64> = find_at(src, ">", name_start)
+    let .Some(gt) = found else { fail Error.InvalidXml }
+    let name: str = src[name_start..gt].trim().clone()
+    r.pos = gt + 1
+    name
+}
+
+/// Decodes XML predefined and numeric entities in one text run.
+priv fn decode_xml_entities(raw: str) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    let n: u64 = raw.len()
+    while i < n {
+        let b: u8 = raw.byte(i)
+        if b == '&' {
+            let semi: Option<u64> = find_at(raw, ";", i + 1)
+            if semi is .Some(end) && end - i <= 16 {
+                let ent: str = raw[i + 1..end].clone()
+                if ent == "amp" {
+                    out.push_byte('&')
+                    i = end + 1
+                    continue
+                } else if ent == "lt" {
+                    out.push_byte('<')
+                    i = end + 1
+                    continue
+                } else if ent == "gt" {
+                    out.push_byte('>')
+                    i = end + 1
+                    continue
+                } else if ent == "quot" {
+                    out.push_byte('"')
+                    i = end + 1
+                    continue
+                } else if ent == "apos" {
+                    out.push_byte('\'')
+                    i = end + 1
+                    continue
+                } else if ent.len() > 1 && ent.byte(0) == '#' {
+                    let cp: Option<u32> = decode_char_ref(ent)
+                    if cp is .Some(c) {
+                        out.push(std.text.from_scalar(c))
+                        i = end + 1
+                        continue
+                    }
+                }
+            }
+            out.push_byte('&')
+            i += 1
+        } else {
+            let d: std.text.Decoded = std.text.decode_char(raw, i)
+            out.push(raw[i..i + d.len].clone())
+            i += d.len
+        }
+    }
+    out
+}
+
+/// Parses `#123` or `#x1F` into a scalar value.
+priv fn decode_char_ref(ent: str) -> Option<u32> {
+    let n: u64 = ent.len()
+    if n <= 1 { return .None }
+    let hex: bool = ent.byte(1) == 'x' || ent.byte(1) == 'X'
+    let start: u64 = if hex { 2 } else { 1 }
+    if start >= n { return .None }
+    let val: u64 = 0
+    for i in start..n {
+        let b: u8 = ent.byte(i)
+        let d: i64 = if b >= '0' && b <= '9' {
+            (b - '0').to_i64()
+        } else if hex && b >= 'a' && b <= 'f' {
+            (b - 'a').to_i64() + 10
+        } else if hex && b >= 'A' && b <= 'F' {
+            (b - 'A').to_i64() + 10
+        } else {
+            -1
+        }
+        if d < 0 { return .None }
+        let base: u64 = if hex { 16 } else { 10 }
+        val = val * base + d.to_u64()
+        if val > 1114111 { return .None }
+    }
+    .Some(val.to_u32())
+}
+
+/// Reads text/CDATA/comments until the matching closing tag, consuming it.
+priv fn XmlReader.read_text_until_close(mut r: XmlReader, expected: str) -> str fails { Error } {
+    let out: str = ""
+    let n: u64 = r.src.len()
+    loop {
+        if r.pos >= n { fail Error.InvalidXml }
+        if starts_at(r.src, r.pos, "<![CDATA[") {
+            let found: Option<u64> = find_at(r.src, "]]>", r.pos + 9)
+            let .Some(end) = found else { fail Error.InvalidXml }
+            out.push(r.src[r.pos + 9..end].clone())
+            r.pos = end + 3
+        } else if starts_at(r.src, r.pos, "<!--") {
+            let found: Option<u64> = find_at(r.src, "-->", r.pos + 4)
+            let .Some(end) = found else { fail Error.InvalidXml }
+            r.pos = end + 3
+        } else if starts_at(r.src, r.pos, "</") {
+            let close: str = r.read_close_tag()?
+            if close != expected { fail Error.InvalidXml }
+            return out
+        } else if r.src.byte(r.pos) == '<' {
+            fail Error.InvalidXml
+        } else {
+            let start: u64 = r.pos
+            while r.pos < n && r.src.byte(r.pos) != '<' { r.pos += 1 }
+            out.push(decode_xml_entities(r.src[start..r.pos]))
+        }
+    }
+}
+
+/// Parses one plist XML element.
+priv fn XmlReader.read_value(mut r: XmlReader, depth: u64) -> Value fails { Error } {
+    if depth > 128u64 { fail Error.InvalidXml }
+    r.skip_misc()
+    if r.pos >= r.src.len() || r.src.byte(r.pos) != '<' { fail Error.InvalidXml }
+    let (tag, self_closing): (str, bool) = r.read_open_tag()?
+    if tag == "dict" {
+        let keys: Vec<str> = []
+        let values: Vec<Value> = []
+        if self_closing { return Value.Dict { keys, values } }
+        loop {
+            r.skip_misc()
+            if starts_at(r.src, r.pos, "</") {
+                let close: str = r.read_close_tag()?
+                if close != "dict" { fail Error.InvalidXml }
+                break
+            }
+            if r.pos >= r.src.len() { fail Error.InvalidXml }
+            let (ktag, kself): (str, bool) = r.read_open_tag()?
+            if ktag != "key" { fail Error.InvalidXml }
+            let key: str = if kself { "" } else { r.read_text_until_close("key")? }
+            let val: Value = r.read_value(depth + 1u64)?
+            keys.push(key)
+            values.push(val)
+        }
+        return Value.Dict { keys, values }
+    }
+    if tag == "array" {
+        let items: Vec<Value> = []
+        if self_closing { return Value.Array { items } }
+        loop {
+            r.skip_misc()
+            if starts_at(r.src, r.pos, "</") {
+                let close: str = r.read_close_tag()?
+                if close != "array" { fail Error.InvalidXml }
+                break
+            }
+            if r.pos >= r.src.len() { fail Error.InvalidXml }
+            items.push(r.read_value(depth + 1u64)?)
+        }
+        return Value.Array { items }
+    }
+    if tag == "string" {
+        let s: str = if self_closing { "" } else { r.read_text_until_close("string")? }
+        return Value.String { value: s }
+    }
+    if tag == "integer" {
+        if self_closing { fail Error.InvalidInteger }
+        let raw: str = r.read_text_until_close("integer")?
+        let v: i64 = try { std.num.parse_i64(raw.trim())? } catch {
+            std.Malformed { .. } => fail Error.InvalidInteger,
+            std.Overflow {} => fail Error.InvalidInteger,
+        }
+        return Value.Integer { value: v }
+    }
+    if tag == "real" {
+        if self_closing { fail Error.InvalidReal }
+        let raw: str = r.read_text_until_close("real")?
+        let v: f64 = try { std.num.parse_f64(raw.trim())? } catch {
+            std.Malformed { .. } => fail Error.InvalidReal,
+        }
+        return Value.Real { value: v }
+    }
+    if tag == "true" {
+        if !self_closing {
+            let _ = r.read_text_until_close("true")?
+        }
+        return Value.Bool { value: true }
+    }
+    if tag == "false" {
+        if !self_closing {
+            let _ = r.read_text_until_close("false")?
+        }
+        return Value.Bool { value: false }
+    }
+    if tag == "data" {
+        let encoded: str = if self_closing { "" } else { r.read_text_until_close("data")? }
+        let clean: std.bytes.Bytes = std.bytes.Bytes.new()
+        for i in 0..encoded.len() {
+            let b: u8 = encoded.byte(i)
+            if b != ' ' && b != '\t' && b != '\r' && b != '\n' { clean.push_byte(b) }
+        }
+        let decoded: Vec<u8> = try { std.enc.base64_decode_vec(clean.view_of(), .Standard)? } catch {
+            std.Malformed { .. } => fail Error.InvalidBase64,
+        }
+        return Value.Data { value: decoded }
+    }
+    if tag == "date" {
+        let s: str = if self_closing { "" } else { r.read_text_until_close("date")? }
+        return Value.Date { value: s.trim().clone() }
+    }
+    fail Error.InvalidXml
+}
+
+/// Parses an XML property list document.
+pub fn parse_xml(text: str) -> Value fails { Error } {
+    let r: XmlReader = XmlReader { src: text.clone(), pos: 0 }
+    r.skip_misc()
+    if starts_at(r.src, r.pos, "<plist") {
+        let (tag, self_closing): (str, bool) = r.read_open_tag()?
+        if tag != "plist" || self_closing { fail Error.InvalidXml }
+    }
+    let value: Value = r.read_value(0u64)?
+    r.skip_misc()
+    if starts_at(r.src, r.pos, "</") {
+        let close: str = r.read_close_tag()?
+        if close != "plist" { fail Error.InvalidXml }
+    }
+    r.skip_misc()
+    if r.pos != r.src.len() { fail Error.InvalidXml }
+    value
+}
+
+priv fn push_tabs(mut out: str, depth: u64) {
+    for _ in 0..depth {
+        out.push_byte('\t')
+    }
+}
+
+priv fn push_xml_escaped(mut out: str, text: str) {
+    for c: u32 in text.chars() {
+        if c == '&' {
+            out.push("&amp;")
+        } else if c == '<' {
+            out.push("&lt;")
+        } else if c == '>' {
+            out.push("&gt;")
+        } else {
+            out.push(std.text.from_scalar(c))
+        }
+    }
+}
+
+priv fn push_plist_value(mut out: str, v: Value, depth: u64) {
+    match v {
+        Value.String { value } => {
+            push_tabs(mut out, depth)
+            out.push("<string>")
+            push_xml_escaped(mut out, value)
+            out.push("</string>\n")
+        },
+        Value.Integer { value } => {
+            push_tabs(mut out, depth)
+            out.push("<integer>")
+            std.text.push_i64(mut out, value)
+            out.push("</integer>\n")
+        },
+        Value.Real { value } => {
+            push_tabs(mut out, depth)
+            out.push("<real>")
+            std.text.push_f64_shortest(mut out, value)
+            out.push("</real>\n")
+        },
+        Value.Bool { value } => {
+            push_tabs(mut out, depth)
+            if value {
+                out.push("<true/>\n")
+            } else {
+                out.push("<false/>\n")
+            }
+        },
+        Value.Data { value } => {
+            push_tabs(mut out, depth)
+            out.push("<data>")
+            out.push(std.enc.base64_str(value.view_of(), .Standard))
+            out.push("</data>\n")
+        },
+        Value.Date { value } => {
+            push_tabs(mut out, depth)
+            out.push("<date>")
+            push_xml_escaped(mut out, value)
+            out.push("</date>\n")
+        },
+        Value.Array { items } => {
+            push_tabs(mut out, depth)
+            if items.len() == 0 {
+                out.push("<array/>\n")
+            } else {
+                out.push("<array>\n")
+                for item in items {
+                    push_plist_value(mut out, item, depth + 1)
+                }
+                push_tabs(mut out, depth)
+                out.push("</array>\n")
+            }
+        },
+        Value.Dict { keys, values } => {
+            let n: u64 = std.num.min<u64>(keys.len(), values.len())
+            push_tabs(mut out, depth)
+            if n == 0 {
+                out.push("<dict/>\n")
+            } else {
+                out.push("<dict>\n")
+                for i in 0..n {
+                    push_tabs(mut out, depth + 1)
+                    out.push("<key>")
+                    push_xml_escaped(mut out, keys[i])
+                    out.push("</key>\n")
+                    push_plist_value(mut out, values[i].clone(), depth + 1)
+                }
+                push_tabs(mut out, depth)
+                out.push("</dict>\n")
+            }
+        },
+    }
+}
+
+/// Serializes a value as an XML property list document.
+pub fn to_xml(v: Value) -> str {
+    let out: str = ""
+    out.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+    out.push("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n")
+    out.push("<plist version=\"1.0\">\n")
+    push_plist_value(mut out, v, 0)
+    out.push("</plist>\n")
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Binary property list (bplist00)
+// ---------------------------------------------------------------------------
+
+priv fn read_be(bytes: [u8], off: u64, size: u64) -> u64 fails { Error } {
+    let n: u64 = bytes.len()
+    if off > n || n - off < size { fail Error.InvalidObject }
+    let v: u64 = 0
+    for i in 0..size {
+        v = (v << 8) | bytes[off + i].to_u64()
+    }
+    v
+}
+
+/// Reads the object count after a marker, returning `(count, next_offset)`.
+/// Mirrors plist's binary reader: when the low nibble is 0xf, the next byte's low
+/// two bits select a 1/2/4/8-byte big-endian integer length.
+priv fn bplist_read_count(bytes: [u8], offset: u64, low: u8) -> (u64, u64) fails { Error } {
+    if low != 0x0f { return (low.to_u64(), offset + 1) }
+    if offset + 1 >= bytes.len() { fail Error.InvalidObject }
+    let size_code: u8 = bytes[offset + 1] & 3
+    let size: u64 = if size_code == 0 {
+        1
+    } else if size_code == 1 {
+        2
+    } else if size_code == 2 {
+        4
+    } else {
+        8
+    }
+    let count: u64 = read_be(bytes, offset + 2, size)?
+    (count, offset + 2 + size)
+}
+
+/// Recursively decodes one object at a byte offset; child references are
+/// indices into `offsets` (the bplist offset table).
+priv fn bplist_read_object(
+    bytes: [u8],
+    offsets: Vec<u64>,
+    offset: u64,
+    ref_size: u64,
+    depth: u64,
+) -> Value fails { Error } {
+    if depth > 128 { fail Error.InvalidObject }
+    if offset >= bytes.len() { fail Error.InvalidObject }
+    let token: u8 = bytes[offset]
+    let ty: u8 = token >> 4
+    let low: u8 = token & 15
+    if ty == 0 {
+        if low == 8 { return Value.Bool { value: false } }
+        if low == 9 { return Value.Bool { value: true } }
+        fail Error.UnsupportedObject
+    }
+    if ty == 1 {
+        if low == 0 { return Value.Integer { value: read_be(bytes, offset + 1, 1)?.to_i64() } }
+        if low == 1 { return Value.Integer { value: read_be(bytes, offset + 1, 2)?.to_i64() } }
+        if low == 2 { return Value.Integer { value: read_be(bytes, offset + 1, 4)?.to_i64() } }
+        if low == 3 { return Value.Integer { value: read_be(bytes, offset + 1, 8)?.to_i64() } }
+        fail Error.UnsupportedObject
+    }
+    if ty == 2 {
+        if low == 2 {
+            let bits: u32 = read_be(bytes, offset + 1, 4)?.to_u32()
+            return Value.Real { value: std.f32.from_bits(bits).to_f64() }
+        }
+        if low == 3 {
+            let bits: u64 = read_be(bytes, offset + 1, 8)?
+            return Value.Real { value: std.f64.from_bits(bits) }
+        }
+        fail Error.UnsupportedObject
+    }
+    if ty == 4 {
+        let (count, data_off): (u64, u64) = bplist_read_count(bytes, offset, low)?
+        if data_off > bytes.len() || bytes.len() - data_off < count { fail Error.InvalidObject }
+        let data: Vec<u8> = bytes[data_off..data_off + count].to_vec()
+        return Value.Data { value: data }
+    }
+    if ty == 5 {
+        let (count, data_off): (u64, u64) = bplist_read_count(bytes, offset, low)?
+        if data_off > bytes.len() || bytes.len() - data_off < count { fail Error.InvalidObject }
+        let str_val: str = try { std.text.from_utf8_slice(bytes[data_off..data_off + count])? } catch {
+            std.Malformed { .. } => fail Error.InvalidUtf8,
+        }
+        return Value.String { value: str_val }
+    }
+    if ty == 0xa {
+        let (count, refs_off): (u64, u64) = bplist_read_count(bytes, offset, low)?
+        let n: u64 = bytes.len()
+        if refs_off > n || count > (n - refs_off) / ref_size { fail Error.InvalidObject }
+        let items: Vec<Value> = []
+        for i in 0..count {
+            let child_ref: u64 = read_be(bytes, refs_off + i * ref_size, ref_size)?
+            if child_ref >= offsets.len() { fail Error.InvalidObject }
+            let child_off: u64 = offsets[child_ref]
+            items.push(bplist_read_object(bytes, offsets, child_off, ref_size, depth + 1)?)
+        }
+        return Value.Array { items }
+    }
+    if ty == 0xd {
+        let (count, refs_off): (u64, u64) = bplist_read_count(bytes, offset, low)?
+        let n: u64 = bytes.len()
+        if count > (n / 2) { fail Error.InvalidObject }
+        let total_refs: u64 = count * 2
+        if refs_off > n || total_refs > (n - refs_off) / ref_size { fail Error.InvalidObject }
+        let keys: Vec<str> = []
+        let values: Vec<Value> = []
+        for i in 0..count {
+            let kref: u64 = read_be(bytes, refs_off + i * ref_size, ref_size)?
+            let vref: u64 = read_be(bytes, refs_off + (count + i) * ref_size, ref_size)?
+            if kref >= offsets.len() || vref >= offsets.len() { fail Error.InvalidObject }
+            let key_val: Value = bplist_read_object(bytes, offsets, offsets[kref], ref_size, depth + 1)?
+            match key_val {
+                Value.String { value } => keys.push(value),
+                Value.Integer { .. } | Value.Real { .. } | Value.Bool { .. }
+                | Value.Data { .. } | Value.Date { .. } | Value.Array { .. }
+                | Value.Dict { .. } => fail Error.InvalidObject,
+            }
+            values.push(bplist_read_object(bytes, offsets, offsets[vref], ref_size, depth + 1)?)
+        }
+        return Value.Dict { keys, values }
+    }
+    fail Error.UnsupportedObject
+}
+
+/// Byte-prefix test for binary body checks.
+priv fn bytes_start(bytes: [u8], pat: [u8]) -> bool {
+    if bytes.len() < pat.len() { return false }
+    for i in 0..pat.len() {
+        if bytes[i] != pat[i] { return false }
+    }
+    true
+}
+
+/// Parses a binary property list (`bplist00`).
+pub fn parse_binary(bytes: [u8]) -> Value fails { Error } {
+    let n: u64 = bytes.len()
+    if n < 40 { fail Error.InvalidMagic }
+    if !bytes_start(bytes, b"bplist00") {
+        fail Error.InvalidMagic
+    }
+    let trailer: u64 = n - 32
+    let offset_size: u64 = bytes[trailer + 6].to_u64()
+    let ref_size: u64 = bytes[trailer + 7].to_u64()
+    let os_ok: bool = offset_size == 1 || offset_size == 2 || offset_size == 3
+        || offset_size == 4 || offset_size == 8
+    let rs_ok: bool = ref_size == 1 || ref_size == 2 || ref_size == 3
+        || ref_size == 4 || ref_size == 8
+    if !os_ok || !rs_ok { fail Error.InvalidTrailer }
+    let num_objects: u64 = read_be(bytes, trailer + 8, 8)?
+    let root_object: u64 = read_be(bytes, trailer + 16, 8)?
+    let offset_table_offset: u64 = read_be(bytes, trailer + 24, 8)?
+    if offset_table_offset > n { fail Error.InvalidTrailer }
+    if num_objects > (n - offset_table_offset) / offset_size { fail Error.InvalidTrailer }
+    if root_object >= num_objects { fail Error.InvalidTrailer }
+    let offsets: Vec<u64> = []
+    for i in 0..num_objects {
+        let off: u64 = read_be(bytes, offset_table_offset + i * offset_size, offset_size)?
+        if off >= trailer { fail Error.InvalidTrailer }
+        offsets.push(off)
+    }
+    let root_offset: u64 = offsets[root_object]
+    bplist_read_object(bytes, offsets, root_offset, ref_size, 0)?
+}

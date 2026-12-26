@@ -1,0 +1,458 @@
+/// CCITT Group 4 (MMR) bilevel image decoder and encoder.
+///
+/// Ported from fax 0.3.0 (MIT), Copyright (c) 2021 The pdf-rs contributers.
+/// Only Group 4 is ported; Group 3 (`decode_g3`) is omitted.
+/// Decoded output is one byte per pixel, row-major: `0` for black, `255` for white.
+/// The encoder reads the same representation (`0` = black, any other byte = white).
+/// Code tables come from fax's `src/maps.rs` (T.6 run-length and mode codes).
+namespace formats
+
+@derive(Copy)
+priv enum Mode {
+    Pass,
+    Horizontal,
+    Vertical { delta: i64 },
+    Extension,
+    EOF,
+}
+
+@derive(Copy)
+priv enum FaxDecodeStatus {
+    Incomplete,
+    End,
+}
+
+priv struct LineResult {
+    priv status: FaxDecodeStatus
+    priv transitions: Vec<u64>,
+}
+
+priv const MODE_DATA: [u16; 11] = [1u16, 1u16, 1u16, 3u16, 3u16, 3u16, 2u16, 2u16, 2u16, 1u16, 1u16]
+priv const MODE_LEN: [u8; 11] = [4u8, 3u8, 1u8, 3u8, 6u8, 7u8, 3u8, 6u8, 7u8, 7u8, 12u8]
+priv const WHITE_DATA: [u16; 104] = [53u16, 7u16, 7u16, 8u16, 11u16, 12u16, 14u16, 15u16, 19u16, 20u16, 7u16, 8u16, 8u16, 3u16, 52u16, 53u16, 42u16, 43u16, 39u16, 12u16, 8u16, 23u16, 3u16, 4u16, 40u16, 43u16, 19u16, 36u16, 24u16, 2u16, 3u16, 26u16, 27u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 40u16, 41u16, 42u16, 43u16, 44u16, 45u16, 4u16, 5u16, 10u16, 11u16, 82u16, 83u16, 84u16, 85u16, 36u16, 37u16, 88u16, 89u16, 90u16, 91u16, 74u16, 75u16, 50u16, 51u16, 52u16, 27u16, 18u16, 23u16, 55u16, 54u16, 55u16, 100u16, 101u16, 104u16, 103u16, 204u16, 205u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 216u16, 217u16, 218u16, 219u16, 152u16, 153u16, 154u16, 24u16, 155u16, 8u16, 12u16, 13u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16]
+priv const WHITE_LEN: [u8; 104] = [8u8, 6u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 5u8, 5u8, 5u8, 5u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 5u8, 5u8, 6u8, 7u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 6u8, 9u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8]
+priv const BLACK_DATA: [u16; 104] = [55u16, 2u16, 3u16, 2u16, 3u16, 3u16, 2u16, 3u16, 5u16, 4u16, 4u16, 5u16, 7u16, 4u16, 7u16, 24u16, 23u16, 24u16, 8u16, 103u16, 104u16, 108u16, 55u16, 40u16, 23u16, 24u16, 202u16, 203u16, 204u16, 205u16, 104u16, 105u16, 106u16, 107u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 108u16, 109u16, 218u16, 219u16, 84u16, 85u16, 86u16, 87u16, 100u16, 101u16, 82u16, 83u16, 36u16, 55u16, 56u16, 39u16, 40u16, 88u16, 89u16, 43u16, 44u16, 90u16, 102u16, 103u16, 15u16, 200u16, 201u16, 91u16, 51u16, 52u16, 53u16, 108u16, 109u16, 74u16, 75u16, 76u16, 77u16, 114u16, 115u16, 116u16, 117u16, 118u16, 119u16, 82u16, 83u16, 84u16, 85u16, 90u16, 91u16, 100u16, 101u16, 8u16, 12u16, 13u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16]
+priv const BLACK_LEN: [u8; 104] = [10u8, 3u8, 2u8, 2u8, 3u8, 4u8, 4u8, 5u8, 6u8, 6u8, 7u8, 7u8, 7u8, 8u8, 8u8, 9u8, 10u8, 10u8, 10u8, 11u8, 11u8, 11u8, 11u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 10u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8]
+
+/// MSB-first bit reader over the G4 byte stream.
+priv struct FaxBitReader {
+    priv src: [u8]
+    priv bitpos: u64,
+}
+
+priv fn FaxBitReader.read_bit(mut r: FaxBitReader) -> Option<u8> {
+    let total: u64 = r.src.len() * 8u64
+    if r.bitpos >= total { return .None }
+    let idx: u64 = r.bitpos / 8u64
+    let shift: u8 = (7u64 - (r.bitpos % 8u64)).to_u8()
+    let bit: u8 = (r.src[idx] >> shift) & 1u8
+    r.bitpos += 1
+    .Some(bit)
+}
+
+priv fn mode_from_index(i: u64) -> Mode {
+    if i == 0 { return Mode.Pass }
+    if i == 1 { return Mode.Horizontal }
+    if i == 2 { return Mode.Vertical { delta: 0 } }
+    if i == 3 { return Mode.Vertical { delta: 1 } }
+    if i == 4 { return Mode.Vertical { delta: 2 } }
+    if i == 5 { return Mode.Vertical { delta: 3 } }
+    if i == 6 { return Mode.Vertical { delta: -1 } }
+    if i == 7 { return Mode.Vertical { delta: -2 } }
+    if i == 8 { return Mode.Vertical { delta: -3 } }
+    if i == 9 { return Mode.Extension }
+    Mode.EOF
+}
+
+priv fn decode_mode(mut r: FaxBitReader) -> Option<Mode> {
+    let acc: u16 = 0
+    let len: u8 = 0
+    while len < 12u8 {
+        let b: Option<u8> = r.read_bit()
+        let .Some(bit) = b else { return .None }
+        acc = (acc << 1u16) | bit.to_u16()
+        len += 1u8
+        for i in 0..11 {
+            if MODE_LEN[i] == len && MODE_DATA[i] == acc {
+                return .Some(mode_from_index(i))
+            }
+        }
+    }
+    .None
+}
+
+priv fn run_value(index: u64) -> u64 {
+    if index < 64 { index } else { (index - 63u64) * 64u64 }
+}
+
+priv fn decode_run_code(mut r: FaxBitReader, black: bool) -> Option<u64> {
+    let acc: u16 = 0
+    let len: u8 = 0
+    while len < 13u8 {
+        let b: Option<u8> = r.read_bit()
+        let .Some(bit) = b else { return .None }
+        acc = (acc << 1u16) | bit.to_u16()
+        len += 1u8
+        if black {
+            for i in 0..104 {
+                if BLACK_LEN[i] == len && BLACK_DATA[i] == acc {
+                    return .Some(run_value(i))
+                }
+            }
+        } else {
+            for i in 0..104 {
+                if WHITE_LEN[i] == len && WHITE_DATA[i] == acc {
+                    return .Some(run_value(i))
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Decodes a run, summing makeup codes until a terminating code (< 64) arrives.
+priv fn decode_run(mut r: FaxBitReader, black: bool) -> Option<u64> {
+    let sum: u64 = 0
+    loop {
+        let v_opt: Option<u64> = decode_run_code(mut r, black)
+        let .Some(v) = v_opt else { return .None }
+        if sum > std.u64.MAX - v { return .None }
+        sum += v
+        if v < 64 { return .Some(sum) }
+    }
+}
+
+/// Reference-line transition cursor, ported from fax's `Transitions`.
+priv struct Transitions {
+    priv edges: Vec<u64>
+    priv pos: u64,
+}
+
+priv fn Transitions.seek_back(mut t: Transitions, start: u64) {
+    let last: u64 = if t.edges.len() == 0 { 0 } else { t.edges.len() - 1u64 }
+    if t.pos > last { t.pos = last }
+    while t.pos > 0 {
+        if start < t.edges[t.pos - 1u64] {
+            t.pos -= 1u64
+        } else {
+            break
+        }
+    }
+}
+
+priv fn Transitions.next_color(
+    mut t: Transitions,
+    start: u64,
+    color_black: bool,
+    start_of_row: bool,
+) -> Option<u64> {
+    if start_of_row {
+        if color_black {
+            t.pos = 1
+            if t.edges.len() > 0 { return .Some(t.edges[0]) }
+            return .None
+        } else {
+            t.pos = 2
+            if t.edges.len() > 1 { return .Some(t.edges[1]) }
+            return .None
+        }
+    }
+    while t.pos < t.edges.len() {
+        if t.edges[t.pos] <= start {
+            t.pos += 1
+            continue
+        }
+        if (t.pos % 2 == 0) != color_black { t.pos += 1 }
+        break
+    }
+    if t.pos < t.edges.len() {
+        let val: u64 = t.edges[t.pos]
+        t.pos += 1
+        return .Some(val)
+    }
+    .None
+}
+
+priv fn Transitions.next(mut t: Transitions) -> Option<u64> {
+    if t.pos < t.edges.len() {
+        let val: u64 = t.edges[t.pos]
+        t.pos += 1
+        return .Some(val)
+    }
+    .None
+}
+
+priv fn Transitions.peek(t: Transitions) -> Option<u64> {
+    if t.pos < t.edges.len() { .Some(t.edges[t.pos]) } else { .None }
+}
+
+priv fn Transitions.skip(mut t: Transitions, n: u64) {
+    t.pos += n
+}
+
+/// Decodes one Group 4 line against the previous line's transitions.
+priv fn decode_g4_line(
+    mut reader: FaxBitReader,
+    reference: Vec<u64>,
+    width: u64,
+) -> LineResult fails { Error } {
+    let transitions: Transitions = Transitions { edges: reference.clone(), pos: 0 }
+    let current: Vec<u64> = []
+    let a0: u64 = 0
+    let color_black: bool = false
+    let start_of_row: bool = true
+    loop {
+        let mode_opt: Option<Mode> = decode_mode(mut reader)
+        let .Some(mode) = mode_opt else { fail Error.InvalidFaxData }
+        match mode {
+            Mode.Pass => {
+                if start_of_row && !color_black {
+                    transitions.pos += 1
+                } else {
+                    let found: Option<u64> = transitions.next_color(a0, !color_black, false)
+                    if found is .None { fail Error.InvalidFaxData }
+                }
+                let b2: Option<u64> = transitions.next()
+                if b2 is .Some(v) { a0 = v }
+            },
+            Mode.Vertical { delta } => {
+                let b1: u64 = transitions.next_color(a0, !color_black, start_of_row) ?? width
+                let a1_i: i64 = b1.to_i64() + delta
+                if a1_i < 0 || a1_i > width.to_i64() { fail Error.InvalidFaxData }
+                let a1: u64 = a1_i.to_u64()
+                if a1 < width { current.push(a1) }
+                color_black = !color_black
+                a0 = a1
+                if delta < 0 { transitions.seek_back(a0) }
+            },
+            Mode.Horizontal => {
+                let d1_opt: Option<u64> = decode_run(mut reader, color_black)
+                let .Some(d1) = d1_opt else { fail Error.InvalidFaxData }
+                let d2_opt: Option<u64> = decode_run(mut reader, !color_black)
+                let .Some(d2) = d2_opt else { fail Error.InvalidFaxData }
+                if a0 > std.u64.MAX - d1 { fail Error.InvalidFaxData }
+                let a1: u64 = a0 + d1
+                if a1 > std.u64.MAX - d2 { fail Error.InvalidFaxData }
+                let a2: u64 = a1 + d2
+                if a1 < width { current.push(a1) }
+                if a2 >= width { break }
+                current.push(a2)
+                a0 = a2
+            },
+            Mode.Extension => {
+                let _ = reader.read_bit()
+                let _ = reader.read_bit()
+                let _ = reader.read_bit()
+                fail Error.InvalidFaxData
+            },
+            Mode.EOF => return LineResult { status: .End, transitions: [] },
+        }
+        start_of_row = false
+        if a0 >= width { break }
+    }
+    LineResult { status: .Incomplete, transitions: current }
+}
+
+/// Converts a transition list into `width` pixel bytes (0 black, 255 white).
+priv fn pels_line(transitions: Vec<u64>, width: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let last: u64 = 0
+    let color_black: bool = false
+    let pad_black: bool = transitions.len() % 2 == 1
+    for i in 0..transitions.len() {
+        let p: u64 = transitions[i]
+        let n: u64 = if p > last { p - last } else { 0 }
+        let k: u64 = 0
+        while k < n && out.len() < width {
+            out.push(if color_black { 0u8 } else { 255u8 })
+            k += 1
+        }
+        last = p
+        color_black = !color_black
+    }
+    while out.len() < width {
+        out.push(if pad_black { 0u8 } else { 255u8 })
+    }
+    out
+}
+
+/// Decodes a Group 4 image into `height` rows of `width` pixels (0 black, 255 white).
+/// Missing trailing all-white rows before the EOFB are padded, matching fax.
+pub fn decode_g4(data: [u8], width: u64, height: u64) -> Vec<u8> fails { Error } {
+    let out: Vec<u8> = []
+    let reference: Vec<u64> = []
+    let reader: FaxBitReader = FaxBitReader { src: data, bitpos: 0 }
+    let emitted: u64 = 0
+    while emitted < height {
+        let res: LineResult = decode_g4_line(mut reader, reference, width)?
+        if res.status is .End { break }
+        reference = res.transitions.clone()
+        let row: Vec<u8> = pels_line(res.transitions, width)
+        for px in row { out.push(px) }
+        emitted += 1
+    }
+    while emitted < height {
+        for _ in 0..width { out.push(255u8) }
+        emitted += 1
+    }
+    out
+}
+
+/// MSB-first bit writer for the G4 encoder.
+priv struct FaxBitWriter {
+    priv out: Vec<u8>
+    priv cur: u8
+    priv nbits: u64,
+}
+
+priv fn FaxBitWriter.write_bit(mut w: FaxBitWriter, bit: u8) {
+    w.cur = (w.cur << 1u8) | (bit & 1u8)
+    w.nbits += 1u64
+    if w.nbits == 8u64 {
+        w.out.push(w.cur)
+        w.cur = 0u8
+        w.nbits = 0u64
+    }
+}
+
+priv fn FaxBitWriter.write_code(mut w: FaxBitWriter, data: u16, len: u8) {
+    let i: u8 = 0
+    while i < len {
+        let shift: u8 = len - 1u8 - i
+        let bit: u8 = ((data >> shift) & 1u16).to_u8()
+        w.write_bit(bit)
+        i += 1u8
+    }
+}
+
+priv fn FaxBitWriter.finish(mut w: FaxBitWriter) -> Vec<u8> {
+    if w.nbits > 0u64 {
+        let pad: u8 = (8u64 - w.nbits).to_u8()
+        w.cur = w.cur << pad
+        w.out.push(w.cur)
+        w.cur = 0u8
+        w.nbits = 0u64
+    }
+    w.out.clone()
+}
+
+priv fn write_vertical(mut w: FaxBitWriter, delta: i64) {
+    if delta == 0 {
+        w.write_code(1, 1)
+    } else if delta == 1 {
+        w.write_code(3, 3)
+    } else if delta == 2 {
+        w.write_code(3, 6)
+    } else if delta == 3 {
+        w.write_code(3, 7)
+    } else if delta == -1 {
+        w.write_code(2, 3)
+    } else if delta == -2 {
+        w.write_code(2, 6)
+    } else {
+        w.write_code(2, 7)
+    }
+}
+
+priv fn write_run_code(mut w: FaxBitWriter, black: bool, n: u64) {
+    let idx: u64 = if n >= 64 { 63 + n / 64u64 } else { n }
+    if black {
+        w.write_code(BLACK_DATA[idx], BLACK_LEN[idx])
+    } else {
+        w.write_code(WHITE_DATA[idx], WHITE_LEN[idx])
+    }
+}
+
+/// Encodes one color run, splitting into makeup codes like fax's `encode_color`.
+priv fn write_run(mut w: FaxBitWriter, black: bool, n_in: u64) {
+    let n: u64 = n_in
+    while n >= 2560u64 {
+        write_run_code(mut w, black, 2560u64)
+        n -= 2560u64
+    }
+    if n >= 64u64 {
+        let d: u64 = (n / 64u64) * 64u64
+        write_run_code(mut w, black, d)
+        n -= d
+    }
+    write_run_code(mut w, black, n)
+}
+
+/// Encodes a Group 4 image from row-major pixels (0 = black, any other byte = white).
+pub fn encode_g4(pixels: [u8], width: u64, height: u64) -> Vec<u8> fails { Error } {
+    if width > 0u64 && height > std.u64.MAX / width {
+        fail Error.InvalidFaxData
+    }
+    let need: u64 = width * height
+    if pixels.len() < need { fail Error.InvalidFaxData }
+    let w: FaxBitWriter = FaxBitWriter { out: [], cur: 0u8, nbits: 0u64 }
+    let reference: Vec<u64> = []
+    for y in 0..height {
+        let positions: Vec<u64> = []
+        let prev_black: bool = false
+        for x in 0..width {
+            let black: bool = pixels[y * width + x] == 0u8
+            if black != prev_black {
+                positions.push(x)
+                prev_black = black
+            }
+        }
+        let current: Vec<u64> = []
+        let transitions: Transitions = Transitions { edges: reference.clone(), pos: 0 }
+        let a0: u64 = 0
+        let color_black: bool = false
+        let start_of_line: bool = true
+        let pi: u64 = 0
+        while a0 < width {
+            let a1: u64 = if pi < positions.len() {
+                let v: u64 = positions[pi]
+                pi += 1
+                current.push(v)
+                v
+            } else {
+                width
+            }
+            loop {
+                transitions.seek_back(a0)
+                let b1: u64 = transitions.next_color(a0, !color_black, start_of_line) ?? width
+                let b2: Option<u64> = transitions.peek()
+                start_of_line = false
+                if b2 is .Some(b2v) && b2v < a1 {
+                    w.write_code(1, 4)
+                    transitions.skip(1)
+                    a0 = b2v
+                    continue
+                }
+                let diff: u64 = if a1 > b1 { a1 - b1 } else { b1 - a1 }
+                if diff <= 3 {
+                    let delta: i64 = a1.to_i64() - b1.to_i64()
+                    write_vertical(mut w, delta)
+                    a0 = a1
+                    color_black = !color_black
+                } else {
+                    let a2: u64 = if pi < positions.len() {
+                        let v: u64 = positions[pi]
+                        pi += 1
+                        current.push(v)
+                        v
+                    } else {
+                        width
+                    }
+                    let a0a1: u64 = if a1 > a0 { a1 - a0 } else { 0 }
+                    let a1a2: u64 = if a2 > a1 { a2 - a1 } else { 0 }
+                    w.write_code(1, 3)
+                    let c_black: bool = if a0 == 0 && a1 == 0 { false } else { color_black }
+                    write_run(mut w, c_black, a0a1)
+                    write_run(mut w, !c_black, a1a2)
+                    a0 = a2
+                }
+                break
+            }
+        }
+        reference = current.clone()
+    }
+    // EOFB: two 12-bit EOL codes (EDFB_HALF twice).
+    w.write_code(1, 12)
+    w.write_code(1, 12)
+    w.finish()
+}

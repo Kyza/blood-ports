@@ -1,0 +1,415 @@
+/// JSON Patch (RFC 6902) and JSON Merge Patch (RFC 7396) over `std.json.Value`.
+///
+/// Ported from json-patch 6.0.0 (MIT/Apache-2.0), Copyright (c) 2017 Ivan Dubrov.
+/// All operations rebuild the document functionally so a failed patch leaves the
+/// caller's original document untouched.
+namespace formats
+
+/// Looks up an object member, cloning on a hit.
+priv fn json_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    match v.get_view(key) {
+        .Some(x) => .Some(x.to_owned()),
+        .None => .None,
+    }
+}
+
+/// Returns a required member, failing with `InvalidPatch` when absent.
+priv fn require_field(v: std.json.Value, key: str) -> std.json.Value fails { Error } {
+    match json_get(v, key) {
+        .Some(x) => x,
+        .None => fail Error.InvalidPatch,
+    }
+}
+
+/// Returns a required string member, failing with `InvalidPatch` when absent or not a string.
+priv fn require_str_field(v: std.json.Value, key: str) -> str fails { Error } {
+    let f: std.json.Value = require_field(v, key)?
+    match f {
+        .Str { value } => value.clone(),
+        _ => fail Error.InvalidPatch,
+    }
+}
+
+/// Rejects an object member key if absent, returning its last index.
+priv fn find_key(keys: buf<str>, key: str) -> Option<u64> {
+    let found: bool = false
+    let idx: u64 = 0
+    for i in 0..keys.len() {
+        if keys.get(i) == key {
+            found = true
+            idx = i
+        }
+    }
+    if found { .Some(idx) } else { .None }
+}
+
+/// Returns a copy of an object with `key` replaced in place (last occurrence) or appended.
+priv fn object_set(node: std.json.Value, key: str, val: std.json.Value) -> std.json.Value {
+    match node {
+        .Object { keys, values } => {
+            let nk: buf<str> = std.buf.new<str>()
+            let nv: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            let found: bool = false
+            let n: u64 = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                if keys.get(i) == key {
+                    if !found {
+                        nk.push(keys.get(i).clone())
+                        nv.push(val.clone())
+                        found = true
+                    }
+                } else {
+                    nk.push(keys.get(i).clone())
+                    nv.push(values.get(i).clone())
+                }
+            }
+            if !found {
+                nk.push(key.clone())
+                nv.push(val.clone())
+            }
+            std.json.Value.Object { keys: nk, values: nv }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => node,
+    }
+}
+
+/// Returns a copy of an object with every member named `key` removed.
+priv fn object_remove(node: std.json.Value, key: str) -> std.json.Value {
+    match node {
+        .Object { keys, values } => {
+            let nk: buf<str> = std.buf.new<str>()
+            let nv: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            let n: u64 = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                if keys.get(i) != key {
+                    nk.push(keys.get(i).clone())
+                    nv.push(values.get(i).clone())
+                }
+            }
+            std.json.Value.Object { keys: nk, values: nv }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => node,
+    }
+}
+
+/// Returns a copy of a list with `val` inserted at `idx` (`0..=len`).
+priv fn list_insert(node: std.json.Value, idx: u64, val: std.json.Value) -> std.json.Value {
+    match node {
+        .List { items } => {
+            let ni: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            let n: u64 = items.len()
+            for i in 0..=n {
+                if i == idx { ni.push(val.clone()) }
+                if i < n { ni.push(items.get(i).clone()) }
+            }
+            std.json.Value.List { items: ni }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => node,
+    }
+}
+
+/// Returns a copy of a list with element `idx` replaced by `val`.
+priv fn list_replace(node: std.json.Value, idx: u64, val: std.json.Value) -> std.json.Value {
+    match node {
+        .List { items } => {
+            let ni: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            let n: u64 = items.len()
+            for i in 0..n {
+                if i == idx { ni.push(val.clone()) } else { ni.push(items.get(i).clone()) }
+            }
+            std.json.Value.List { items: ni }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => node,
+    }
+}
+
+/// Returns a copy of a list with element `idx` removed.
+priv fn list_remove(node: std.json.Value, idx: u64) -> std.json.Value {
+    match node {
+        .List { items } => {
+            let ni: buf<std.json.Value> = std.buf.new<std.json.Value>()
+            let n: u64 = items.len()
+            for i in 0..n {
+                if i != idx { ni.push(items.get(i).clone()) }
+            }
+            std.json.Value.List { items: ni }
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .Object { .. } => node,
+    }
+}
+
+/// Array index for an `add` operation: `-` means append; otherwise a decimal index
+/// no larger than `len`.
+priv fn add_index(token: str, len: u64) -> Option<u64> {
+    if token == "-" { return .Some(len) }
+    let parsed: Option<u64> = parse_array_index(token)
+    let .Some(idx) = parsed else { return .None }
+    if idx > len { return .None }
+    .Some(idx)
+}
+
+priv fn add_rec(
+    node: std.json.Value,
+    tokens: Vec<str>,
+    at: u64,
+    val: std.json.Value,
+) -> std.json.Value fails { Error } {
+    if at >= tokens.len() { return val.clone() }
+    let tok: str = tokens[at].clone()
+    let last: bool = at + 1 == tokens.len()
+    match node {
+        .Object { keys, values } => {
+            if last { return object_set(node, tok, val) }
+            let .Some(idx) = find_key(keys, tok) else { fail Error.MissingPath }
+            let child: std.json.Value = values.get(idx).clone()
+            let new_child: std.json.Value = add_rec(child, tokens, at + 1, val)?
+            object_set(node, tok, new_child)
+        },
+        .List { items } => {
+            if last {
+                let .Some(idx) = add_index(tok, items.len()) else { fail Error.MissingPath }
+                return list_insert(node, idx, val)
+            }
+            let .Some(idx) = parse_array_index(tok) else { fail Error.MissingPath }
+            if idx >= items.len() { fail Error.MissingPath }
+            let child: std.json.Value = items.get(idx).clone()
+            let new_child: std.json.Value = add_rec(child, tokens, at + 1, val)?
+            list_replace(node, idx, new_child)
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => fail Error.MissingPath,
+    }
+}
+
+priv fn remove_rec(
+    node: std.json.Value,
+    tokens: Vec<str>,
+    at: u64,
+) -> (std.json.Value, std.json.Value) fails { Error } {
+    if at >= tokens.len() { fail Error.MissingPath }
+    let tok: str = tokens[at].clone()
+    let last: bool = at + 1 == tokens.len()
+    match node {
+        .Object { keys, values } => {
+            let .Some(idx) = find_key(keys, tok) else { fail Error.MissingPath }
+            let child: std.json.Value = values.get(idx).clone()
+            if last {
+                let removed: std.json.Value = child.clone()
+                let new_obj: std.json.Value = object_remove(node, tok)
+                return (new_obj, removed)
+            }
+            let (new_child, removed): (std.json.Value, std.json.Value) = remove_rec(child, tokens, at + 1)?
+            (object_set(node, tok, new_child), removed)
+        },
+        .List { items } => {
+            let .Some(idx) = parse_array_index(tok) else { fail Error.MissingPath }
+            if idx >= items.len() { fail Error.MissingPath }
+            let child: std.json.Value = items.get(idx).clone()
+            if last {
+                let removed: std.json.Value = child.clone()
+                let new_list: std.json.Value = list_remove(node, idx)
+                return (new_list, removed)
+            }
+            let (new_child, removed): (std.json.Value, std.json.Value) = remove_rec(child, tokens, at + 1)?
+            (list_replace(node, idx, new_child), removed)
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => fail Error.MissingPath,
+    }
+}
+
+priv fn replace_rec(
+    node: std.json.Value,
+    tokens: Vec<str>,
+    at: u64,
+    val: std.json.Value,
+) -> std.json.Value fails { Error } {
+    if at >= tokens.len() { return val.clone() }
+    let tok: str = tokens[at].clone()
+    let last: bool = at + 1 == tokens.len()
+    match node {
+        .Object { keys, values } => {
+            let .Some(idx) = find_key(keys, tok) else { fail Error.MissingPath }
+            if last { return object_set(node, tok, val) }
+            let child: std.json.Value = values.get(idx).clone()
+            let new_child: std.json.Value = replace_rec(child, tokens, at + 1, val)?
+            object_set(node, tok, new_child)
+        },
+        .List { items } => {
+            let .Some(idx) = parse_array_index(tok) else { fail Error.MissingPath }
+            if idx >= items.len() { fail Error.MissingPath }
+            if last { return list_replace(node, idx, val) }
+            let child: std.json.Value = items.get(idx).clone()
+            let new_child: std.json.Value = replace_rec(child, tokens, at + 1, val)?
+            list_replace(node, idx, new_child)
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => fail Error.MissingPath,
+    }
+}
+
+/// RFC 6902 value equality: numbers compare numerically, object member order is ignored.
+priv fn numbers_equal(a: str, b: str) -> bool {
+    if a == b { return true }
+    let ia: Option<i64> = try { .Some(std.num.parse_i64(a)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow {} => .None,
+    }
+    let ib: Option<i64> = try { .Some(std.num.parse_i64(b)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow {} => .None,
+    }
+    if ia is .Some(x) && ib is .Some(y) { return x == y }
+    let fa: Option<f64> = try { .Some(std.num.parse_f64(a)?) } catch {
+        std.Malformed { .. } => .None,
+    }
+    let fb: Option<f64> = try { .Some(std.num.parse_f64(b)?) } catch {
+        std.Malformed { .. } => .None,
+    }
+    if fa is .Some(x) && fb is .Some(y) { return x == y }
+    false
+}
+
+priv fn values_equal(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => b is .Null,
+        .Bool { value: av } => match b {
+            .Bool { value: bv } => av == bv,
+            _ => false,
+        },
+        .Str { value: av } => match b {
+            .Str { value: bv } => av == bv,
+            _ => false,
+        },
+        .Number { value: an } => match b {
+            .Number { value: bn } => numbers_equal(an.text, bn.text),
+            _ => false,
+        },
+        .List { items: ai } => match b {
+            .List { items: bi } => {
+                if ai.len() != bi.len() { return false }
+                for i in 0..ai.len() {
+                    if !values_equal(ai.get(i).clone(), bi.get(i).clone()) { return false }
+                }
+                true
+            },
+            _ => false,
+        },
+        .Object { keys: ak, values: av } => match b {
+            .Object { keys: bk, values: bv } => {
+                let an: u64 = std.num.min<u64>(ak.len(), av.len())
+                let bn: u64 = std.num.min<u64>(bk.len(), bv.len())
+                if an != bn { return false }
+                for i in 0..an {
+                    let key: str = ak.get(i).clone()
+                    let .Some(idx) = find_key(bk, key) else { return false }
+                    if !values_equal(av.get(i).clone(), bv.get(idx).clone()) { return false }
+                }
+                true
+            },
+            _ => false,
+        },
+    }
+}
+
+priv fn parse_tokens(pointer: str) -> Vec<str> fails { Error } {
+    parse(pointer)?
+}
+
+/// Applies an RFC 6902 JSON Patch document. Supported ops: `add`, `remove`, `replace`,
+/// `move`, `copy`, `test`. Fails with `InvalidPatch` on a malformed patch, `MissingPath`
+/// when a target does not exist and `TestFailed` when a `test` op mismatches.
+pub fn apply(doc: std.json.Value, patch: std.json.Value) -> std.json.Value fails { Error } {
+    let .List { items } = patch else { fail Error.InvalidPatch }
+    let cur: std.json.Value = doc.clone()
+    for i in 0..items.len() {
+        let op_val: std.json.Value = items.get(i).clone()
+        if !(op_val is .Object { .. }) { fail Error.InvalidPatch }
+        let op: str = require_str_field(op_val, "op")?
+        let path_str: str = require_str_field(op_val, "path")?
+        if op == "add" {
+            let val: std.json.Value = require_field(op_val, "value")?
+            let tokens: Vec<str> = parse_tokens(path_str)?
+            cur = if tokens.len() == 0 { val } else { add_rec(cur, tokens, 0, val)? }
+        } else if op == "remove" {
+            let tokens: Vec<str> = parse_tokens(path_str)?
+            if tokens.len() == 0 { fail Error.MissingPath }
+            let (new_doc, _removed): (std.json.Value, std.json.Value) = remove_rec(cur, tokens, 0)?
+            cur = new_doc
+        } else if op == "replace" {
+            let val: std.json.Value = require_field(op_val, "value")?
+            let tokens: Vec<str> = parse_tokens(path_str)?
+            cur = if tokens.len() == 0 { val } else { replace_rec(cur, tokens, 0, val)? }
+        } else if op == "move" {
+            let from_str: str = require_str_field(op_val, "from")?
+            let from: Vec<str> = parse_tokens(from_str)?
+            let path: Vec<str> = parse_tokens(path_str)?
+            if from.len() < path.len() {
+                let is_prefix: bool = true
+                for k in 0..from.len() {
+                    if from[k] != path[k] { is_prefix = false }
+                }
+                if is_prefix { fail Error.InvalidPatch }
+            }
+            if from.len() == path.len() {
+                let is_equal: bool = true
+                for k in 0..from.len() {
+                    if from[k] != path[k] { is_equal = false }
+                }
+                if is_equal {
+                    let exists: Option<std.json.Value> = resolve_tokens(cur, from)
+                    if exists is .None { fail Error.MissingPath }
+                    continue
+                }
+            }
+            if from.len() == 0 { fail Error.MissingPath }
+            let (new_doc, removed): (std.json.Value, std.json.Value) = remove_rec(cur, from, 0)?
+            cur = if path.len() == 0 { removed } else { add_rec(new_doc, path, 0, removed)? }
+        } else if op == "copy" {
+            let from_str: str = require_str_field(op_val, "from")?
+            let from: Vec<str> = parse_tokens(from_str)?
+            let source: Option<std.json.Value> = resolve_tokens(cur, from)
+            let .Some(val) = source else { fail Error.MissingPath }
+            let path: Vec<str> = parse_tokens(path_str)?
+            cur = if path.len() == 0 { val } else { add_rec(cur, path, 0, val)? }
+        } else if op == "test" {
+            let expected: std.json.Value = require_field(op_val, "value")?
+            let tokens: Vec<str> = parse_tokens(path_str)?
+            let actual: Option<std.json.Value> = resolve_tokens(cur, tokens)
+            let .Some(found) = actual else { fail Error.MissingPath }
+            if !values_equal(found, expected) { fail Error.TestFailed }
+        } else {
+            fail Error.InvalidPatch
+        }
+    }
+    cur
+}
+
+/// Applies an RFC 7396 JSON Merge Patch.
+pub fn merge_patch(doc: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    match patch {
+        .Object { keys, values } => {
+            let result: std.json.Value = if doc is .Object { doc.clone() } else {
+                std.json.Value.Object {
+                    keys: std.buf.new<str>(),
+                    values: std.buf.new<std.json.Value>(),
+                }
+            }
+            let cur: std.json.Value = result
+            let n: u64 = std.num.min<u64>(keys.len(), values.len())
+            for i in 0..n {
+                let k: str = keys.get(i)
+                let pv: std.json.Value = values.get(i).clone()
+                if pv is .Null {
+                    cur = object_remove(cur, k)
+                } else {
+                    let existing: std.json.Value = match json_get(cur, k) {
+                        .Some(x) => x,
+                        .None => .Null,
+                    }
+                    let merged: std.json.Value = merge_patch(existing, pv)
+                    cur = object_set(cur, k.clone(), merged)
+                }
+            }
+            cur
+        },
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } | .List { .. } => patch.clone(),
+    }
+}

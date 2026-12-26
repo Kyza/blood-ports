@@ -1,0 +1,635 @@
+/// Tests for the `formats` package.
+///
+/// Expected values come from the upstream crates' own tests, their README
+/// examples, the RFC 6901 / RFC 6902 / RFC 7396 examples, and the CCITT T.6
+/// code tables. Source crates: plist 1.11.0, rust-ini 0.21.3, jsonptr 0.8.2,
+/// json-patch 6.0.0, fax 0.3.0, zopfli 0.8.4, multer 3.1.0.
+namespace formats.tests
+
+priv fn json_of(text: str) -> std.json.Value {
+    std.json.decode<std.json.Value>(text) ?? .Null
+}
+
+priv fn json_text(v: std.json.Value) -> str {
+    let text: str = std.json.encode(v)
+    text
+}
+
+priv fn resolve_str(doc: std.json.Value, pointer: str) -> Option<str> {
+    match formats.resolve(doc, pointer) {
+        .Some(v) => v.as_str(),
+        .None => .None,
+    }
+}
+
+priv fn resolve_u64(doc: std.json.Value, pointer: str) -> Option<u64> {
+    match formats.resolve(doc, pointer) {
+        .Some(v) => v.as_u64(),
+        .None => .None,
+    }
+}
+
+priv fn parse_pointer_error(pointer: str) -> Option<formats.Error> {
+    try {
+        let _ = formats.parse(pointer)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn apply_error(doc_text: str, patch_text: str) -> Option<formats.Error> {
+    try {
+        let _ = formats.apply(json_of(doc_text), json_of(patch_text))?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn parse_xml_error(text: str) -> Option<formats.Error> {
+    try {
+        let _ = formats.parse_xml(text)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn parse_binary_error(bytes: [u8]) -> Option<formats.Error> {
+    try {
+        let _ = formats.parse_binary(bytes)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn decode_g4_error(data: [u8], width: u64, height: u64) -> Option<formats.Error> {
+    try {
+        let _ = formats.decode_g4(data, width, height)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+priv fn parse_multipart_error(boundary: str, body: [u8]) -> Option<formats.Error> {
+    try {
+        let _ = formats.parse_multipart(boundary, body)?
+        .None
+    } catch {
+        e => .Some(e)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// rust-ini 0.21.3
+// ---------------------------------------------------------------------------
+
+test "ini parses sections, separators, quotes, comments and default section" {
+    let text: str = "; comment\n# hash comment\nkey0 = zero\nkey1=val1\nkey2: 377\nkey3=\n\n[sec1]\nKey = \"Value\"\nSingle = 'Single Quote' with extra value\nPartial = \"quote\" arg0\nHashValue = hello # not a comment\n[sec2]\nfoo=bar\n"
+    let ini = formats.Ini.parse(text)
+    assert ini.get("", "key0") == .Some("zero")
+    assert ini.get("", "key1") == .Some("val1")
+    assert ini.get("", "key2") == .Some("377")
+    assert ini.get("", "key3") == .Some("")
+    assert ini.get("sec1", "Key") == .Some("Value")
+    assert ini.get("sec1", "Single") == .Some("Single Quote with extra value")
+    assert ini.get("sec1", "Partial") == .Some("quote arg0")
+    assert ini.get("sec1", "HashValue") == .Some("hello # not a comment")
+    assert ini.get("sec2", "foo") == .Some("bar")
+    assert ini.get("sec1", "missing") == .None
+    let secs: Vec<str> = ini.sections()
+    assert secs.len() == 3
+    assert secs[0] == ""
+    assert secs[1] == "sec1"
+    assert secs[2] == "sec2"
+    let empty = formats.Ini.parse("")
+    let empty_secs: Vec<str> = empty.sections()
+    assert empty_secs.len() == 1 && empty_secs[0] == ""
+    let indented = formats.Ini.parse("  key = val\n  [sec]\n    k = v\n")
+    assert indented.get("", "key") == .Some("val")
+    assert indented.get("sec", "k") == .Some("v")
+}
+
+test "ini parses multiline quoted values and CRLF endings" {
+    let text: str = "[section name]\r\nKey = \"Value\nOtherline\"\r\nStuff = Other\r\n"
+    let ini = formats.Ini.parse(text)
+    assert ini.get("section name", "Key") == .Some("Value\nOtherline")
+    assert ini.get("section name", "Stuff") == .Some("Other")
+    let colon = formats.Ini.parse("[section name]\nname: hello\ngender : mail\n")
+    assert colon.get("section name", "name") == .Some("hello")
+    assert colon.get("section name", "gender") == .Some("mail")
+}
+
+test "ini set and to_str preserve order and match rust-ini write_to" {
+    let ini = formats.Ini.parse("x2 = n2\nx1 = n2\nx3 = n2\n[s]\nx2 = n2\nxb = n2\na3 = n3\n")
+    ini.set("", "x2", "changed")
+    ini.set("s", "new", "value")
+    ini.set("newsec", "k", "v")
+    let out: str = ini.to_str()
+    assert out == "x2=changed\nx1=n2\nx3=n2\n\n[s]\nx2=n2\nxb=n2\na3=n3\nnew=value\n\n[newsec]\nk=v\n"
+    assert ini.get("", "x2") == .Some("changed")
+    assert ini.get("s", "new") == .Some("value")
+    assert ini.get("newsec", "k") == .Some("v")
+}
+
+// ---------------------------------------------------------------------------
+// jsonptr 0.8.2 / RFC 6901
+// ---------------------------------------------------------------------------
+
+test "jsonptr parses and encodes tokens with RFC 6901 escapes" {
+    let toks: Vec<str> = formats.parse("/foo/0")?
+    assert toks.len() == 2 && toks[0] == "foo" && toks[1] == "0"
+    let root_toks: Vec<str> = formats.parse("")?
+    assert root_toks.len() == 0
+    let empty_key: Vec<str> = formats.parse("/")?
+    assert empty_key.len() == 1 && empty_key[0] == ""
+    let slash: Vec<str> = formats.parse("/a~1b")?
+    assert slash.len() == 1 && slash[0] == "a/b"
+    let tilde: Vec<str> = formats.parse("/m~0n")?
+    assert tilde.len() == 1 && tilde[0] == "m~n"
+    let order: Vec<str> = formats.parse("/~01")?
+    assert order.len() == 1 && order[0] == "~1"
+    let escaped: Vec<str> = formats.parse("/a~1b/m~0n")?
+    assert escaped.len() == 2
+    assert formats.to_str(escaped) == "/a~1b/m~0n"
+    let tokens: Vec<str> = ["/foo/~bar"]
+    assert formats.to_str(tokens) == "/~1foo~1~0bar"
+    let empty_tokens: Vec<str> = []
+    assert formats.to_str(empty_tokens) == ""
+}
+
+test "jsonptr rejects invalid pointers and escapes like jsonptr" {
+    assert parse_pointer_error("foo") == .Some(formats.Error.InvalidPointer)
+    assert parse_pointer_error("/~") == .Some(formats.Error.InvalidEscape)
+    assert parse_pointer_error("/~2") == .Some(formats.Error.InvalidEscape)
+    assert parse_pointer_error("/~~0") == .Some(formats.Error.InvalidEscape)
+}
+
+test "jsonptr resolves the RFC 6901 example document" {
+    let doc_text: str = r#"{"foo":["bar","baz"],"":0,"a/b":1,"c%d":2,"e^f":3,"g|h":4,"i\\j":5,"k\"l":6," ":7,"m~n":8}"#
+    let doc: std.json.Value = json_of(doc_text)
+    assert resolve_str(doc.clone(), "/foo/0") == .Some("bar")
+    assert resolve_str(doc.clone(), "/foo/1") == .Some("baz")
+    assert resolve_u64(doc.clone(), "/") == .Some(0)
+    assert resolve_u64(doc.clone(), "/a~1b") == .Some(1)
+    assert resolve_u64(doc.clone(), "/c%d") == .Some(2)
+    assert resolve_u64(doc.clone(), "/e^f") == .Some(3)
+    assert resolve_u64(doc.clone(), "/g|h") == .Some(4)
+    assert resolve_u64(doc.clone(), "/i\\j") == .Some(5)
+    assert resolve_u64(doc.clone(), "/k\"l") == .Some(6)
+    assert resolve_u64(doc.clone(), "/ ") == .Some(7)
+    assert resolve_u64(doc.clone(), "/m~0n") == .Some(8)
+    // RFC 6901: array indices are decimal without leading zeros; "-" is not a value.
+    assert resolve_u64(doc.clone(), "/foo/01") == .None
+    assert resolve_u64(doc.clone(), "/foo/-") == .None
+    assert resolve_u64(doc.clone(), "/foo/2") == .None
+    assert resolve_u64(doc.clone(), "/missing") == .None
+    assert resolve_u64(doc.clone(), "foo") == .None
+}
+
+// ---------------------------------------------------------------------------
+// json-patch 6.0.0 / RFC 6902 + RFC 7396
+// ---------------------------------------------------------------------------
+
+test "json_patch applies RFC 6902 examples" {
+    let d: std.json.Value = json_of("{\"foo\":\"bar\"}")
+    let p: std.json.Value = json_of("[{\"op\":\"add\",\"path\":\"/baz\",\"value\":\"qux\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":\"bar\",\"baz\":\"qux\"}"
+
+    let d: std.json.Value = json_of("{\"foo\":[\"bar\",\"baz\"]}")
+    let p: std.json.Value = json_of("[{\"op\":\"add\",\"path\":\"/foo/1\",\"value\":\"qux\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":[\"bar\",\"qux\",\"baz\"]}"
+
+    let d: std.json.Value = json_of("{\"baz\":\"qux\",\"foo\":\"bar\"}")
+    let p: std.json.Value = json_of("[{\"op\":\"remove\",\"path\":\"/baz\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":\"bar\"}"
+
+    let d: std.json.Value = json_of("{\"foo\":[\"bar\",\"qux\",\"baz\"]}")
+    let p: std.json.Value = json_of("[{\"op\":\"remove\",\"path\":\"/foo/1\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":[\"bar\",\"baz\"]}"
+
+    let d: std.json.Value = json_of("{\"baz\":\"qux\",\"foo\":\"bar\"}")
+    let p: std.json.Value = json_of("[{\"op\":\"replace\",\"path\":\"/baz\",\"value\":\"boo\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"baz\":\"boo\",\"foo\":\"bar\"}"
+
+    let d: std.json.Value = json_of("{\"foo\":{\"bar\":\"baz\",\"waldo\":\"fred\"},\"qux\":{\"corge\":\"grault\"}}")
+    let p: std.json.Value = json_of("[{\"op\":\"move\",\"from\":\"/foo/waldo\",\"path\":\"/qux/thud\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":{\"bar\":\"baz\"},\"qux\":{\"corge\":\"grault\",\"thud\":\"fred\"}}"
+
+    let d: std.json.Value = json_of("{\"foo\":[\"all\",\"grass\",\"cows\",\"eat\"]}")
+    let p: std.json.Value = json_of("[{\"op\":\"move\",\"from\":\"/foo/1\",\"path\":\"/foo/3\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":[\"all\",\"cows\",\"eat\",\"grass\"]}"
+
+    let d: std.json.Value = json_of("[{\"name\":\"Andrew\"},{\"name\":\"Maxim\"}]")
+    let p: std.json.Value = json_of("[{\"op\":\"test\",\"path\":\"/0/name\",\"value\":\"Andrew\"},{\"op\":\"add\",\"path\":\"/0/happy\",\"value\":true}]")
+    assert json_text(formats.apply(d, p)?) == "[{\"name\":\"Andrew\",\"happy\":true},{\"name\":\"Maxim\"}]"
+
+    let d: std.json.Value = json_of("{\"foo\":\"bar\"}")
+    let p: std.json.Value = json_of("[{\"op\":\"add\",\"path\":\"/baz\",\"value\":{\"qux\":\"hello\"}}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":\"bar\",\"baz\":{\"qux\":\"hello\"}}"
+
+    let d: std.json.Value = json_of("{\"foo\":\"bar\"}")
+    let p: std.json.Value = json_of("[{\"op\":\"add\",\"path\":\"/foo\",\"value\":\"baz\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":\"baz\"}"
+
+    let d: std.json.Value = json_of("{\"foo\":[\"bar\"]}")
+    let p: std.json.Value = json_of("[{\"op\":\"add\",\"path\":\"/foo/-\",\"value\":\"baz\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":[\"bar\",\"baz\"]}"
+
+    let d: std.json.Value = json_of("{\"foo\":{\"bar\":\"baz\"}}")
+    let p: std.json.Value = json_of("[{\"op\":\"copy\",\"from\":\"/foo/bar\",\"path\":\"/foo/new\"}]")
+    assert json_text(formats.apply(d, p)?) == "{\"foo\":{\"bar\":\"baz\",\"new\":\"baz\"}}"
+}
+
+test "json_patch reports missing paths, failed tests and malformed ops" {
+    assert apply_error("{\"baz\":\"qux\",\"foo\":[\"a\",2,\"c\"]}", "[{\"op\":\"test\",\"path\":\"/baz\",\"value\":\"bar\"}]") == .Some(formats.Error.TestFailed)
+    assert apply_error("{\"foo\":\"bar\"}", "[{\"op\":\"remove\",\"path\":\"/missing\"}]") == .Some(formats.Error.MissingPath)
+    assert apply_error("{\"foo\":\"bar\"}", "[{\"op\":\"add\",\"path\":\"/missing/x\",\"value\":1}]") == .Some(formats.Error.MissingPath)
+    assert apply_error("{\"foo\":\"bar\"}", "[{\"op\":\"bogus\",\"path\":\"/foo\"}]") == .Some(formats.Error.InvalidPatch)
+    assert apply_error("{\"foo\":\"bar\"}", "[{\"op\":\"add\",\"path\":\"foo\",\"value\":1}]") == .Some(formats.Error.InvalidPointer)
+}
+
+test "json_patch merge_patch matches the RFC 7396 / json-patch README example" {
+    let doc: std.json.Value = json_of("{\"title\":\"Goodbye!\",\"author\":{\"givenName\":\"John\",\"familyName\":\"Doe\"},\"tags\":[\"example\",\"sample\"],\"content\":\"This will be unchanged\"}")
+    let patch: std.json.Value = json_of("{\"title\":\"Hello!\",\"phoneNumber\":\"+01-123-456-7890\",\"author\":{\"familyName\":null},\"tags\":[\"example\"]}")
+    let merged: std.json.Value = formats.merge_patch(doc, patch)
+    assert json_text(merged) == "{\"title\":\"Hello!\",\"author\":{\"givenName\":\"John\"},\"tags\":[\"example\"],\"content\":\"This will be unchanged\",\"phoneNumber\":\"+01-123-456-7890\"}"
+    let replaced: std.json.Value = formats.merge_patch(json_of("{\"a\":1}"), json_of("\"scalar\""))
+    assert json_text(replaced) == "\"scalar\""
+    let created: std.json.Value = formats.merge_patch(json_of("{\"a\":1}"), json_of("{\"b\":{\"c\":2}}"))
+    assert json_text(created) == "{\"a\":1,\"b\":{\"c\":2}}"
+}
+
+// ---------------------------------------------------------------------------
+// plist 1.11.0
+// ---------------------------------------------------------------------------
+
+test "plist parses XML dict with every supported scalar and nested collections" {
+    let xml: str = """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- a comment before the root -->
+<plist version="1.0">
+<dict>
+    <key>name</key>
+    <string>Blood &amp; Iron</string>
+    <key>count</key>
+    <integer>42</integer>
+    <key>ratio</key>
+    <real>1.5</real>
+    <key>flag</key>
+    <true/>
+    <key>data</key>
+    <data>
+        SGVsbG8=
+    </data>
+    <key>when</key>
+    <date>1981-05-16T11:32:06Z</date>
+    <key>items</key>
+    <array>
+        <string>a</string>
+        <integer>-7</integer>
+        <dict><key>k</key><string>v</string></dict>
+    </array>
+</dict>
+</plist>
+"""
+    let v: formats.Value = formats.parse_xml(xml)?
+    match v {
+        formats.Value.Dict { keys, values } => {
+            assert keys.len() == 7
+            assert keys[0] == "name"
+            assert keys[1] == "count"
+            assert keys[6] == "items"
+            match values[0].clone() {
+                formats.Value.String { value } => assert value == "Blood & Iron",
+                _ => assert false,
+            }
+            match values[1].clone() {
+                formats.Value.Integer { value } => assert value == 42i64,
+                _ => assert false,
+            }
+            match values[2].clone() {
+                formats.Value.Real { value } => assert value == 1.5,
+                _ => assert false,
+            }
+            match values[3].clone() {
+                formats.Value.Bool { value } => assert value,
+                _ => assert false,
+            }
+            match values[4].clone() {
+                formats.Value.Data { value } => assert value.view_of() == b"Hello",
+                _ => assert false,
+            }
+            match values[5].clone() {
+                formats.Value.Date { value } => assert value == "1981-05-16T11:32:06Z",
+                _ => assert false,
+            }
+            match values[6].clone() {
+                formats.Value.Array { items } => {
+                    assert items.len() == 3
+                    match items[0].clone() {
+                        formats.Value.String { value } => assert value == "a",
+                        _ => assert false,
+                    }
+                    match items[1].clone() {
+                        formats.Value.Integer { value } => assert value == -7i64,
+                        _ => assert false,
+                    }
+                    match items[2].clone() {
+                        formats.Value.Dict { keys: ikeys, values: ivals } => {
+                            assert ikeys[0] == "k"
+                            match ivals[0].clone() {
+                                formats.Value.String { value } => assert value == "v",
+                                _ => assert false,
+                            }
+                        },
+                        _ => assert false,
+                    }
+                },
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}
+
+test "plist to_xml emits the Apple plist prologue, escaping and indent" {
+    let keys: Vec<str> = ["name", "count"]
+    let values: Vec<formats.Value> = [
+        formats.Value.String { value: "Blood & Iron" },
+        formats.Value.Integer { value: 42i64 },
+    ]
+    let small: formats.Value = formats.Value.Dict { keys, values }
+    let out: str = formats.to_xml(small)
+    let expected: str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>name</key>\n\t<string>Blood &amp; Iron</string>\n\t<key>count</key>\n\t<integer>42</integer>\n</dict>\n</plist>\n"
+    assert out == expected
+    let reparsed: formats.Value = formats.parse_xml(out)?
+    match reparsed {
+        formats.Value.Dict { keys: rk, values: rv } => {
+            assert rk.len() == 2 && rk[0] == "name"
+            match rv[0].clone() {
+                formats.Value.String { value } => assert value == "Blood & Iron",
+                _ => assert false,
+            }
+            match rv[1].clone() {
+                formats.Value.Integer { value } => assert value == 42i64,
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+}
+
+test "plist XML accepts CDATA and rejects malformed input" {
+    let xml: str = """
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key><![CDATA[k]]></key>
+    <string>a<![CDATA[<b>&]]>c</string>
+</dict>
+</plist>
+"""
+    let v: formats.Value = formats.parse_xml(xml)?
+    match v {
+        formats.Value.Dict { keys, values } => {
+            assert keys[0] == "k"
+            match values[0].clone() {
+                formats.Value.String { value } => assert value == "a<b>&c",
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    assert parse_xml_error("<plist><dict><key>a</key></dict></plist>") == .Some(formats.Error.InvalidXml)
+    assert parse_xml_error("<plist><string>a</integer></plist>") == .Some(formats.Error.InvalidXml)
+    assert parse_xml_error("<plist><data>!!!</data></plist>") == .Some(formats.Error.InvalidBase64)
+    assert parse_xml_error("<plist><integer>abc</integer></plist>") == .Some(formats.Error.InvalidInteger)
+}
+
+/// Binary plist produced by Python's plistlib (bplist00) for:
+/// {"data": b"\x00\x01\xff", "flag": true, "items": ["a", 2, {"k": "v"}],
+///  "n": 7, "name": "Blood", "ratio": 1.5}
+priv const BPLIST_DATA: [u8; 137] = [
+    98, 112, 108, 105, 115, 116, 48, 48, 214, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17,
+    84, 100, 97, 116, 97, 84, 102, 108, 97, 103, 85, 105, 116, 101, 109, 115, 81,
+    110, 84, 110, 97, 109, 101, 85, 114, 97, 116, 105, 111, 67, 0, 1, 255, 9, 163,
+    10, 11, 12, 81, 97, 16, 2, 209, 13, 14, 81, 107, 81, 118, 16, 7, 85, 66, 108,
+    111, 111, 100, 35, 63, 248, 0, 0, 0, 0, 0, 0, 8, 21, 26, 31, 37, 39, 44, 50, 54,
+    55, 59, 61, 63, 66, 68, 70, 72, 78, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+    18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 87,
+]
+
+test "plist parses a bplist00 binary fixture and rejects bad magic" {
+    let v: formats.Value = formats.parse_binary(BPLIST_DATA)?
+    match v {
+        formats.Value.Dict { keys, values } => {
+            assert keys.len() == 6
+            assert keys[0] == "data"
+            assert keys[1] == "flag"
+            assert keys[2] == "items"
+            assert keys[3] == "n"
+            assert keys[4] == "name"
+            assert keys[5] == "ratio"
+            match values[0].clone() {
+                formats.Value.Data { value } => assert value.view_of() == [0u8, 1u8, 255u8],
+                _ => assert false,
+            }
+            match values[1].clone() {
+                formats.Value.Bool { value } => assert value,
+                _ => assert false,
+            }
+            match values[2].clone() {
+                formats.Value.Array { items } => {
+                    assert items.len() == 3
+                    match items[0].clone() {
+                        formats.Value.String { value } => assert value == "a",
+                        _ => assert false,
+                    }
+                    match items[1].clone() {
+                        formats.Value.Integer { value } => assert value == 2i64,
+                        _ => assert false,
+                    }
+                    match items[2].clone() {
+                        formats.Value.Dict { keys: ik, values: iv } => {
+                            assert ik[0] == "k"
+                            match iv[0].clone() {
+                                formats.Value.String { value } => assert value == "v",
+                                _ => assert false,
+                            }
+                        },
+                        _ => assert false,
+                    }
+                },
+                _ => assert false,
+            }
+            match values[3].clone() {
+                formats.Value.Integer { value } => assert value == 7i64,
+                _ => assert false,
+            }
+            match values[4].clone() {
+                formats.Value.String { value } => assert value == "Blood",
+                _ => assert false,
+            }
+            match values[5].clone() {
+                formats.Value.Real { value } => assert value == 1.5,
+                _ => assert false,
+            }
+        },
+        _ => assert false,
+    }
+    let junk: [u8; 40] = [0u8; 40]
+    assert parse_binary_error(junk[..]) == .Some(formats.Error.InvalidMagic)
+}
+
+// ---------------------------------------------------------------------------
+// fax 0.3.0 (CCITT Group 4)
+// ---------------------------------------------------------------------------
+
+test "fax G4 encodes and decodes a known all-white vector" {
+    let white: Vec<u8> = Vec.filled(8u64, 255u8)
+    let enc: Vec<u8> = formats.encode_g4(white.view_of(), 8, 1)?
+    assert enc.view_of() == [0x80u8, 0x08u8, 0x00u8, 0x80u8]
+    let decoded: Vec<u8> = formats.decode_g4([0x80u8, 0x08u8, 0x00u8, 0x80u8], 8, 1)?
+    assert decoded.view_of() == [255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8, 255u8]
+}
+
+test "fax G4 round-trips a 16x4 pattern" {
+    let pixels: Vec<u8> = []
+    for y in 0..4u64 {
+        for x in 0..16u64 {
+            let black: bool = if y == 3u64 {
+                false
+            } else if y == 2u64 {
+                (x / 4u64) % 2u64 == 0u64
+            } else {
+                x < 8u64
+            }
+            pixels.push(if black { 0u8 } else { 255u8 })
+        }
+    }
+    let enc: Vec<u8> = formats.encode_g4(pixels.view_of(), 16, 4)?
+    assert enc.len() > 0
+    let dec: Vec<u8> = formats.decode_g4(enc.view_of(), 16, 4)?
+    assert dec.len() == 64
+    assert dec == pixels
+    let empty: Vec<u8> = []
+    assert decode_g4_error(empty.view_of(), 8, 1) == .Some(formats.Error.InvalidFaxData)
+}
+
+// ---------------------------------------------------------------------------
+// zopfli 0.8.4
+// ---------------------------------------------------------------------------
+
+test "zopfli compresses empty input into a valid zlib stream" {
+    let empty: Vec<u8> = []
+    let out: Vec<u8> = formats.compress(empty.view_of())
+    assert out.len() >= 6
+    assert out[0] == 0x78u8 && out[1] == 0x9cu8
+    assert out[out.len() - 4u64] == 0u8 && out[out.len() - 3u64] == 0u8
+    assert out[out.len() - 2u64] == 0u8 && out[out.len() - 1u64] == 1u8
+    let inflated: Vec<u8> = std.compress.deflate.inflate_zlib(out.view_of(), std.compress.deflate.Options.default())?
+    assert inflated.len() == 0
+}
+
+test "zopfli round-trips hello, repeated text and random-ish bytes" {
+    let hello: [u8] = "hello"
+    let hello_out: Vec<u8> = formats.compress(hello)
+    assert hello_out[0] == 0x78u8 && hello_out[1] == 0x9cu8
+    let hello_inflated: Vec<u8> = std.compress.deflate.inflate_zlib(hello_out.view_of(), std.compress.deflate.Options.default())?
+    assert std.bytes.eq(hello_inflated.view_of(), hello)
+
+    let repeated: str = ""
+    for _ in 0..40 {
+        repeated.push("abc123 the quick brown fox jumps over the lazy dog. ")
+    }
+    let repeated_bytes: [u8] = repeated
+    let rep_out: Vec<u8> = formats.compress(repeated_bytes)
+    let rep_inflated: Vec<u8> = std.compress.deflate.inflate_zlib(rep_out.view_of(), std.compress.deflate.Options.default())?
+    assert std.bytes.eq(rep_inflated.view_of(), repeated_bytes)
+    let baseline: Vec<u8> = std.compress.deflate.deflate_zlib(repeated_bytes)
+    assert rep_out.len() <= baseline.len()
+
+    let randomish: Vec<u8> = []
+    for i in 0..300u64 {
+        randomish.push(((i * 37u64 + 11u64) % 256u64).to_u8())
+    }
+    let rand_out: Vec<u8> = formats.compress(randomish.view_of())
+    let rand_inflated: Vec<u8> = std.compress.deflate.inflate_zlib(rand_out.view_of(), std.compress.deflate.Options.default())?
+    assert std.bytes.eq(rand_inflated.view_of(), randomish.view_of())
+}
+
+test "zopfli selects dynamic Huffman and beats the baseline on varied text" {
+    let text: str = ""
+    for i in 0..60u64 {
+        text.push("entry ${i}: the quick brown fox jumps over the lazy dog.\n")
+    }
+    let bytes: [u8] = text
+    let out: Vec<u8> = formats.compress(bytes)
+    // RFC 1951 block header: BFINAL bit 0, BTYPE bits 1..2; 2 = dynamic Huffman.
+    let btype: u8 = (out[2u64] >> 1u8) & 3u8
+    assert btype == 2u8
+    let inflated: Vec<u8> = std.compress.deflate.inflate_zlib(out.view_of(), std.compress.deflate.Options.default())?
+    assert std.bytes.eq(inflated.view_of(), bytes)
+    let baseline: Vec<u8> = std.compress.deflate.deflate_zlib(bytes)
+    assert out.len() <= baseline.len()
+}
+
+// ---------------------------------------------------------------------------
+// multer 3.1.0
+// ---------------------------------------------------------------------------
+
+test "multipart parses a field and a file part from multer's integration test" {
+    let body_text: str = "--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"my_text_field\"\r\n\r\nabcd\r\n--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"my_file_field\"; filename=\"a-text-file.txt\"\r\nContent-Type: text/plain\r\n\r\nHello world\nHello\r\nWorld\rAgain\r\n--X-BOUNDARY--\r\n"
+    let body: [u8] = body_text
+    let parts: Vec<formats.Part> = formats.parse_multipart("X-BOUNDARY", body)?
+    assert parts.len() == 2
+    assert parts[0].name == "my_text_field"
+    assert parts[0].filename is .None
+    assert parts[0].content_type is .None
+    assert parts[0].data.view_of() == b"abcd"
+    assert parts[1].name == "my_file_field"
+    match parts[1].filename {
+        .Some(f) => assert f == "a-text-file.txt",
+        .None => assert false,
+    }
+    match parts[1].content_type {
+        .Some(ct) => assert ct == "text/plain",
+        .None => assert false,
+    }
+    let expected: str = "Hello world\nHello\r\nWorld\rAgain"
+    let expected_bytes: [u8] = expected
+    assert std.bytes.eq(parts[1].data.view_of(), expected_bytes)
+}
+
+test "multipart supports preamble, transport padding, empty closing boundary and errors" {
+    let pre_text: str = "ignored header\r\n--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"my_text_field\"\r\n\r\nabcd\r\n--X-BOUNDARY--\r\n"
+    let pre_bytes: [u8] = pre_text
+    let pre_parts: Vec<formats.Part> = formats.parse_multipart("X-BOUNDARY", pre_bytes)?
+    assert pre_parts.len() == 1
+    assert pre_parts[0].name == "my_text_field"
+    assert pre_parts[0].data.view_of() == b"abcd"
+
+    let padded_text: str = "--X-BOUNDARY \t \r\nContent-Disposition: form-data; name=\"my_text_field\"\r\n\r\nabcd\r\n--X-BOUNDARY     \r\nContent-Disposition: form-data; name=\"my_file_field\"; filename=\"a-text-file.txt\"\r\nContent-Type: text/plain\r\n\r\nHello world\nHello\r\nWorld\rAgain\r\n--X-BOUNDARY--\t\t\t\t\t\r\n"
+    let padded_bytes: [u8] = padded_text
+    let padded_parts: Vec<formats.Part> = formats.parse_multipart("X-BOUNDARY", padded_bytes)?
+    assert padded_parts.len() == 2
+    assert padded_parts[1].name == "my_file_field"
+
+    let empty_text: str = "--X-BOUNDARY--\r\n"
+    let empty_bytes: [u8] = empty_text
+    let empty_parts: Vec<formats.Part> = formats.parse_multipart("X-BOUNDARY", empty_bytes)?
+    assert empty_parts.len() == 0
+
+    let empty_body: Vec<u8> = []
+    assert parse_multipart_error("X-BOUNDARY", empty_body.view_of()) == .Some(formats.Error.IncompleteMultipart)
+
+    let missing_close_text: str = "--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\ndata\r\n"
+    let missing_close_bytes: [u8] = missing_close_text
+    assert parse_multipart_error("X-BOUNDARY", missing_close_bytes) == .Some(formats.Error.IncompleteMultipart)
+    assert parse_multipart_error("", pre_bytes) == .Some(formats.Error.InvalidBoundary)
+}

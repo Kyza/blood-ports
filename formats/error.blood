@@ -1,0 +1,27 @@
+/// Shared error type for the `formats` ports.
+///
+/// Ported crates: plist 1.11.0 (MIT), rust-ini 0.21.3 (MIT),
+/// jsonptr 0.8.2 (MIT/Apache-2.0), json-patch 6.0.0 (MIT/Apache-2.0),
+/// fax 0.3.0 (MIT), zopfli 0.8.4 (Apache-2.0), multer 3.1.0 (MIT).
+namespace formats
+
+@derive(Eq, Show, Copy)
+pub enum Error {
+    InvalidXml,
+    InvalidMagic,
+    InvalidTrailer,
+    InvalidObject,
+    UnsupportedObject,
+    InvalidBase64,
+    InvalidInteger,
+    InvalidReal,
+    InvalidPointer,
+    InvalidEscape,
+    InvalidPatch,
+    MissingPath,
+    TestFailed,
+    InvalidFaxData,
+    InvalidBoundary,
+    IncompleteMultipart,
+    InvalidUtf8,
+}

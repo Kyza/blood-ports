@@ -1,0 +1,226 @@
+/// Synchronous in-memory `multipart/form-data` parser (RFC 7578 subset).
+///
+/// Ported from multer 3.1.0 (MIT), Copyright (c) 2020 Rousan Ali.
+/// Supports preamble, `--boundary` delimiters with transport padding, part
+/// headers, `Content-Disposition` `name`/`filename`, `Content-Type`, body,
+/// closing `--boundary--` and epilogue. Content-Transfer-Encoding other than
+/// identity is ignored. Size and field constraints are not ported.
+namespace formats
+
+/// One decoded multipart part.
+pub struct Part {
+    pub name: str,
+    pub filename: Option<str>,
+    pub content_type: Option<str>,
+    pub data: Vec<u8>,
+}
+
+/// Finds `needle` in `hay` at or after `from`.
+priv fn find_bytes(hay: [u8], needle: [u8], from: u64) -> Option<u64> {
+    let m: u64 = needle.len()
+    let n: u64 = hay.len()
+    if m == 0 { return .Some(from) }
+    if from > n || n - from < m { return .None }
+    let i: u64 = from
+    while i + m <= n {
+        let ok: bool = true
+        for j in 0..m {
+            if hay[i + j] != needle[j] {
+                ok = false
+                break
+            }
+        }
+        if ok { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+priv struct BoundaryTail {
+    priv next: u64,
+    priv closing: bool,
+}
+
+/// Consumes transport padding and the line ending after a delimiter at `delim_start`.
+priv fn parse_boundary_tail(body: [u8], delim_start: u64, delim_len: u64) -> BoundaryTail fails { Error } {
+    let n: u64 = body.len()
+    let q: u64 = delim_start + delim_len
+    while q < n && (body[q] == ' ' || body[q] == '\t') { q += 1 }
+    let closing: bool = false
+    if q + 1 < n && body[q] == '-' && body[q + 1] == '-' {
+        closing = true
+        q += 2
+        while q < n && (body[q] == ' ' || body[q] == '\t') { q += 1 }
+    }
+    if q >= n {
+        return BoundaryTail { next: n, closing }
+    }
+    if body[q] == '\r' {
+        if q + 1 < n && body[q + 1] == '\n' {
+            return BoundaryTail { next: q + 2, closing }
+        }
+        fail Error.InvalidBoundary
+    }
+    if body[q] == '\n' {
+        return BoundaryTail { next: q + 1, closing }
+    }
+    fail Error.InvalidBoundary
+}
+
+/// ASCII case-insensitive equality for header names.
+priv fn ieq(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let x: u8 = a.byte(i)
+        let y: u8 = b.byte(i)
+        let lx: u8 = if x >= 'A' && x <= 'Z' { x + 32 } else { x }
+        let ly: u8 = if y >= 'A' && y <= 'Z' { y + 32 } else { y }
+        if lx != ly { return false }
+    }
+    true
+}
+
+/// Extracts a `Content-Disposition` parameter (`name` or `filename`) as multer does:
+/// quoted or bare value, optional whitespace around `=`, `\"` unescaped.
+priv fn disposition_attr(header: str, attr: str) -> Option<str> {
+    let n: u64 = header.len()
+    let alen: u64 = attr.len()
+    let pos: u64 = 0
+    while pos + alen <= n {
+        let found: Option<u64> = try { .Some(std.text.find_from(header, attr, pos)?) } catch {
+            std.NotFound { .. } => .None,
+        }
+        let .Some(i) = found else { return .None }
+        let preceded_ok: bool = i == 0 || header.byte(i - 1) == ';'
+            || header.byte(i - 1) == ' ' || header.byte(i - 1) == '\t'
+        if !preceded_ok {
+            pos = i + 1
+            continue
+        }
+        let q: u64 = i + alen
+        while q < n && (header.byte(q) == ' ' || header.byte(q) == '\t') { q += 1 }
+        if q >= n || header.byte(q) != '=' { return .None }
+        q += 1
+        while q < n && (header.byte(q) == ' ' || header.byte(q) == '\t') { q += 1 }
+        if q < n && header.byte(q) == '"' {
+            q += 1
+            let start: u64 = q
+            let closed: bool = false
+            while q < n {
+                if header.byte(q) == '\\' && q + 1 < n {
+                    q += 2
+                    continue
+                }
+                if header.byte(q) == '"' {
+                    closed = true
+                    break
+                }
+                q += 1
+            }
+            if !closed { return .None }
+            let raw: str = header[start..q].clone()
+            return .Some(raw.replace("\\\"", "\""))
+        }
+        let start: u64 = q
+        while q < n {
+            let c: u8 = header.byte(q)
+            if c == ';' || c == ' ' { break }
+            q += 1
+        }
+        return .Some(header[start..q].trim().clone())
+    }
+    .None
+}
+
+/// Parses one part's header block (without the terminating CRLFCRLF).
+priv fn parse_part_headers(headers: [u8]) -> Part fails { Error } {
+    let text: str = try { std.text.from_utf8_slice(headers)? } catch {
+        std.Malformed { .. } => fail Error.InvalidUtf8,
+    }
+    let name: Option<str> = .None
+    let filename: Option<str> = .None
+    let content_type: Option<str> = .None
+    let pos: u64 = 0
+    let n: u64 = text.len()
+    while pos <= n {
+        let end: u64 = pos
+        while end < n && text.byte(end) != '\n' { end += 1 }
+        let line_end: u64 = end
+        if line_end > pos && text.byte(line_end - 1) == '\r' { line_end -= 1 }
+        let line: str = text[pos..line_end].clone()
+        if line.len() > 0 {
+            let colon: Option<u64> = try { .Some(std.text.find(line, ":")?) } catch {
+                std.NotFound { .. } => .None,
+            }
+            if colon is .Some(ci) {
+                let hname: str = line[0..ci].trim().clone()
+                let hval: str = line[ci + 1..line.len].trim().clone()
+                if ieq(hname, "content-disposition") {
+                    name = disposition_attr(hval, "name")
+                    filename = disposition_attr(hval, "filename")
+                } else if ieq(hname, "content-type") {
+                    content_type = .Some(hval)
+                }
+            }
+        }
+        if end >= n { break }
+        pos = end + 1
+    }
+    Part { name: name ?? "", filename, content_type, data: [] }
+}
+
+/// Parses a multipart/form-data body using the given boundary (without the leading `--`).
+///
+/// Named `parse_multipart` because `formats.parse` is the JSON Pointer parser in jsonptr.blood;
+/// Blood has one flat namespace per package.
+pub fn parse_multipart(boundary: str, body: [u8]) -> Vec<Part> fails { Error } {
+    let parts: Vec<Part> = []
+    if boundary.len() == 0 { fail Error.InvalidBoundary }
+    let delim_str: str = "--"
+    delim_str.push(boundary)
+    let delim: [u8] = delim_str
+    let crlf_delim_str: str = "\r\n"
+    crlf_delim_str.push(delim_str)
+    let crlf_delim: [u8] = crlf_delim_str
+    let n: u64 = body.len()
+
+    // Locate the first delimiter line, allowing a preamble.
+    let search_from: u64 = 0
+    let first: Option<u64> = .None
+    while search_from < n {
+        let found: Option<u64> = find_bytes(body, delim, search_from)
+        let .Some(p) = found else { break }
+        if p == 0 || body[p - 1] == '\n' {
+            first = .Some(p)
+            break
+        }
+        search_from = p + 1
+    }
+    let .Some(first_pos) = first else { fail Error.IncompleteMultipart }
+    let tail: BoundaryTail = parse_boundary_tail(body, first_pos, delim.len())?
+    if tail.closing { return parts }
+
+    let pos: u64 = tail.next
+    loop {
+        // Headers end at CRLFCRLF.
+        let hdr_sep: Option<u64> = find_bytes(body, "\r\n\r\n", pos)
+        let .Some(sep) = hdr_sep else { fail Error.IncompleteMultipart }
+        let part: Part = parse_part_headers(body[pos..sep])?
+        let data_start: u64 = sep + 4
+        // The next delimiter must be preceded by CRLF, which is not part of the data.
+        let next_delim: Option<u64> = find_bytes(body, crlf_delim, data_start)
+        let .Some(cr_pos) = next_delim else { fail Error.IncompleteMultipart }
+        let data_end: u64 = cr_pos
+        let tail2: BoundaryTail = parse_boundary_tail(body, cr_pos + 2, delim.len())?
+        let data: Vec<u8> = body[data_start..data_end].to_vec()
+        parts.push(Part {
+            name: part.name,
+            filename: part.filename,
+            content_type: part.content_type,
+            data,
+        })
+        if tail2.closing { break }
+        pos = tail2.next
+    }
+    parts
+}
