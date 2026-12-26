@@ -1,0 +1,334 @@
+/// Deterministic benchmark workload for the `formats` package.
+///
+/// One workload exercises every ported crate (plist, rust-ini, jsonptr,
+/// json-patch, fax, zopfli, multer) with fixed representative inputs and
+/// returns a rolling FNV-1a-style checksum over every output. The Rust
+/// reference harness in /home/kyza/Documents/blood-ports-bench/rust/formats
+/// runs the same sequence with the original crates and produces the same
+/// checksum.
+namespace formats
+
+priv const CHECK_INIT: u64 = 14695981039346656037u64
+priv const CHECK_PRIME: u64 = 1099511628211u64
+
+priv const PLIST_XML: str = """
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- benchmark plist -->
+<plist version="1.0">
+<dict>
+    <key>name</key>
+    <string>Blood &amp; Iron</string>
+    <key>count</key>
+    <integer>42</integer>
+    <key>negative</key>
+    <integer>-7</integer>
+    <key>ratio</key>
+    <real>1.5</real>
+    <key>flag</key>
+    <true/>
+    <key>off</key>
+    <false/>
+    <key>data</key>
+    <data>
+        SGVsbG8gd29ybGQ=
+    </data>
+    <key>when</key>
+    <date>1981-05-16T11:32:06Z</date>
+    <key>items</key>
+    <array>
+        <string>a</string>
+        <integer>2</integer>
+        <dict><key>k</key><string>v</string></dict>
+    </array>
+</dict>
+</plist>
+"""
+
+priv const BPLIST_DATA: [u8; 137] = [
+    98, 112, 108, 105, 115, 116, 48, 48, 214, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17,
+    84, 100, 97, 116, 97, 84, 102, 108, 97, 103, 85, 105, 116, 101, 109, 115, 81,
+    110, 84, 110, 97, 109, 101, 85, 114, 97, 116, 105, 111, 67, 0, 1, 255, 9, 163,
+    10, 11, 12, 81, 97, 16, 2, 209, 13, 14, 81, 107, 81, 118, 16, 7, 85, 66, 108,
+    111, 111, 100, 35, 63, 248, 0, 0, 0, 0, 0, 0, 8, 21, 26, 31, 37, 39, 44, 50, 54,
+    55, 59, 61, 63, 66, 68, 70, 72, 78, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
+    18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 87,
+]
+
+priv const INI_TEXT: str = "; formats benchmark config
+# hash comment
+owner = kyza
+retries: 3
+empty=
+
+[server]
+host = \"localhost\"
+port = 8080
+flags = 'fast' mode
+
+[paths]
+data = /var/lib/formats
+tmp = /tmp/formats
+"
+
+priv const JSON_DOC: str = r#"{"foo":["bar","baz"],"":0,"a/b":1,"c%d":2,"e^f":3,"g|h":4,"i\\j":5,"k\"l":6," ":7,"m~n":8,"obj":{"x":10,"y":"z"},"neg":-4}"#
+
+priv const POINTERS: [str; 14] = [
+    "/foo/0",
+    "/foo/1",
+    "/",
+    "/a~1b",
+    "/c%d",
+    "/e^f",
+    "/g|h",
+    "/i\\j",
+    "/k\"l",
+    "/ ",
+    "/m~0n",
+    "/obj/x",
+    "/obj/y",
+    "/neg",
+]
+
+priv const PATCH_DOC: str = "{\"a\":1,\"b\":2,\"foo\":[\"bar\",\"baz\"],\"obj\":{\"x\":10,\"waldo\":\"fred\"},\"qux\":{\"corge\":\"grault\"}}"
+priv const PATCH_OPS: str = "[{\"op\":\"test\",\"path\":\"/a\",\"value\":1},{\"op\":\"add\",\"path\":\"/foo/1\",\"value\":\"qux\"},{\"op\":\"replace\",\"path\":\"/b\",\"value\":\"two\"},{\"op\":\"remove\",\"path\":\"/obj/x\"},{\"op\":\"move\",\"from\":\"/obj/waldo\",\"path\":\"/qux/thud\"},{\"op\":\"copy\",\"from\":\"/qux/thud\",\"path\":\"/copied\"},{\"op\":\"add\",\"path\":\"/foo/-\",\"value\":true}]"
+priv const MERGE_DOC: str = "{\"title\":\"Goodbye!\",\"author\":{\"givenName\":\"John\",\"familyName\":\"Doe\"},\"tags\":[\"example\",\"sample\"],\"content\":\"This will be unchanged\"}"
+priv const MERGE_PATCH: str = "{\"title\":\"Hello!\",\"phoneNumber\":\"+01-123-456-7890\",\"author\":{\"familyName\":null},\"tags\":[\"example\"]}"
+
+priv const ZOPFLI_TEXT: str = "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump! Sphinx of black quartz, judge my vow. The five boxing wizards jump quickly. Jackdaws love my big sphinx of quartz."
+
+priv const MULTIPART_BOUNDARY: str = "X-BOUNDARY"
+
+priv const MULTIPART_BODY: str = "--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nThe quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog.\r\n--X-BOUNDARY\r\nContent-Disposition: form-data; name=\"upload\"; filename=\"sample.txt\"\r\nContent-Type: text/plain\r\n\r\nHello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain Hello world\nHello\r\nWorld\rAgain\r\n--X-BOUNDARY--\r\n"
+
+priv fn mix_u64(h: u64, v: u64) -> u64 {
+    (h ^ v).wrapping_mul(CHECK_PRIME)
+}
+
+priv fn mix_str(h: u64, s: str) -> u64 {
+    let x: u64 = mix_u64(h, s.len())
+    let b: [u8] = s
+    mix_bytes(x, b)
+}
+
+priv fn mix_bytes(h: u64, bytes: [u8]) -> u64 {
+    let x: u64 = mix_u64(h, bytes.len())
+    for i in 0..bytes.len() {
+        x = (x ^ bytes[i].to_u64()).wrapping_mul(CHECK_PRIME)
+    }
+    x
+}
+
+priv fn mix_opt_str(h: u64, v: Option<str>) -> u64 {
+    match v {
+        .Some(s) => mix_str(mix_u64(h, 1u64), s),
+        .None => mix_u64(h, 0u64),
+    }
+}
+
+priv fn hash_plist(h: u64, v: formats.Value) -> u64 {
+    match v {
+        formats.Value.String { value } => mix_str(mix_u64(h, 1u64), value),
+        formats.Value.Integer { value } => mix_u64(mix_u64(h, 2u64), value.to_u64()),
+        formats.Value.Real { value } => mix_u64(mix_u64(h, 3u64), value.to_bits()),
+        formats.Value.Bool { value } => mix_u64(mix_u64(h, 4u64), if value { 1u64 } else { 0u64 }),
+        formats.Value.Data { value } => {
+            let x: u64 = mix_bytes(mix_u64(h, 5u64), value.view_of())
+            x
+        },
+        formats.Value.Date { value } => mix_str(mix_u64(h, 6u64), value),
+        formats.Value.Array { items } => {
+            let x: u64 = mix_u64(mix_u64(h, 7u64), items.len())
+            for i in 0..items.len() {
+                x = hash_plist(x, items[i].clone())
+            }
+            x
+        },
+        formats.Value.Dict { keys, values } => {
+            let x: u64 = mix_u64(mix_u64(h, 8u64), keys.len())
+            for i in 0..keys.len() {
+                x = mix_str(x, keys[i])
+                x = hash_plist(x, values[i].clone())
+            }
+            x
+        },
+    }
+}
+
+priv fn hash_json(h: u64, v: std.json.Value) -> u64 {
+    match v {
+        .Null => mix_u64(h, 1u64),
+        .Bool { value } => mix_u64(mix_u64(h, 2u64), if value { 1u64 } else { 0u64 }),
+        .Number { .. } => {
+            let bits: u64 = match std.json.Value.as_i64(v) {
+                .Some(n) => n.to_u64(),
+                .None => 0u64,
+            }
+            mix_u64(mix_u64(h, 3u64), bits)
+        },
+        .Str { value } => mix_str(mix_u64(h, 4u64), value),
+        .List { items } => {
+            let x: u64 = mix_u64(mix_u64(h, 5u64), items.len())
+            for i in 0..items.len() {
+                x = hash_json(x, items[i].clone())
+            }
+            x
+        },
+        .Object { keys, values } => {
+            let ks: Vec<str> = []
+            for i in 0..keys.len() { ks.push(keys[i].clone()) }
+            ks.sort()
+            let x: u64 = mix_u64(mix_u64(h, 6u64), keys.len())
+            for i in 0..ks.len() {
+                x = mix_str(x, ks[i])
+                for j in 0..keys.len() {
+                    if keys[j] == ks[i] {
+                        x = hash_json(x, values[j].clone())
+                        break
+                    }
+                }
+            }
+            x
+        },
+    }
+}
+
+priv fn plist_work(h: u64) -> u64 {
+    let x: u64 = h
+    let parsed: formats.Value = formats.parse_xml(PLIST_XML) ?? formats.Value.Bool { value: false }
+    x = hash_plist(x, parsed)
+    let xml_out: str = formats.to_xml(parsed)
+    let reparsed: formats.Value = formats.parse_xml(xml_out) ?? formats.Value.Bool { value: false }
+    x = hash_plist(x, reparsed)
+    let binary: formats.Value = formats.parse_binary(BPLIST_DATA) ?? formats.Value.Bool { value: false }
+    x = hash_plist(x, binary)
+    x
+}
+
+priv fn ini_work(h: u64) -> u64 {
+    let ini = formats.Ini.parse(INI_TEXT)
+    let x: u64 = h
+    x = mix_opt_str(x, ini.get("", "owner"))
+    x = mix_opt_str(x, ini.get("", "retries"))
+    x = mix_opt_str(x, ini.get("", "empty"))
+    x = mix_opt_str(x, ini.get("server", "host"))
+    x = mix_opt_str(x, ini.get("server", "port"))
+    x = mix_opt_str(x, ini.get("server", "flags"))
+    x = mix_opt_str(x, ini.get("paths", "data"))
+    x = mix_opt_str(x, ini.get("paths", "tmp"))
+    x = mix_opt_str(x, ini.get("missing", "key"))
+    let out: str = ini.to_str()
+    x = mix_str(x, out)
+    let ini2 = formats.Ini.parse(out)
+    mix_opt_str(x, ini2.get("server", "port"))
+}
+
+priv fn jsonptr_work(h: u64) -> u64 {
+    let doc: std.json.Value = std.json.decode<std.json.Value>(JSON_DOC) ?? .Null
+    let x: u64 = h
+    for i in 0..14u64 {
+        let pointer: str = POINTERS[i]
+        let tokens: Vec<str> = formats.parse(pointer) ?? []
+        x = mix_u64(x, tokens.len())
+        for j in 0..tokens.len() {
+            x = mix_str(x, tokens[j])
+        }
+        match formats.resolve(doc, pointer) {
+            .Some(v) => x = hash_json(x, v),
+            .None => x = mix_u64(x, 0u64),
+        }
+    }
+    x
+}
+
+priv fn json_patch_work(h: u64) -> u64 {
+    let doc: std.json.Value = std.json.decode<std.json.Value>(PATCH_DOC) ?? .Null
+    let ops: std.json.Value = std.json.decode<std.json.Value>(PATCH_OPS) ?? .Null
+    let patched: std.json.Value = formats.apply(doc, ops) ?? .Null
+    let x: u64 = hash_json(h, patched)
+    let mdoc: std.json.Value = std.json.decode<std.json.Value>(MERGE_DOC) ?? .Null
+    let mpatch: std.json.Value = std.json.decode<std.json.Value>(MERGE_PATCH) ?? .Null
+    let merged: std.json.Value = formats.merge_patch(mdoc, mpatch)
+    hash_json(x, merged)
+}
+
+priv fn fax_work(h: u64) -> u64 {
+    let width: u64 = 256u64
+    let height: u64 = 64u64
+    let pixels: Vec<u8> = Vec.with_capacity(width * height)
+    for y in 0..height {
+        for x in 0..width {
+            let black: bool = ((x * 3u64 + y * 5u64) % 19u64 < 6u64)
+                || ((x / 16u64 + y / 8u64) % 2u64 == 0u64 && y % 7u64 == 0u64)
+            pixels.push(if black { 0u8 } else { 255u8 })
+        }
+    }
+    let encoded: Vec<u8> = formats.encode_g4(pixels.view_of(), width, height) ?? []
+    let decoded: Vec<u8> = formats.decode_g4(encoded.view_of(), width, height) ?? []
+    let x: u64 = mix_bytes(h, encoded.view_of())
+    let y2: u64 = mix_bytes(x, decoded.view_of())
+    if decoded.len() != pixels.len() { return mix_u64(y2, 0u64) }
+    for i in 0..pixels.len() {
+        if decoded[i] != pixels[i] { return mix_u64(y2, 0u64) }
+    }
+    mix_u64(y2, pixels.len())
+}
+
+priv fn zopfli_work(h: u64) -> u64 {
+    let x: u64 = h
+    let text_bytes: [u8] = ZOPFLI_TEXT
+    let z1: Vec<u8> = formats.compress(text_bytes)
+    let inf1: Vec<u8> = std.compress.deflate.inflate_zlib(z1.view_of(), std.compress.deflate.Options.default()) ?? []
+    x = mix_bytes(x, inf1.view_of())
+    let repeated: str = ""
+    for _ in 0..16 {
+        repeated.push("abc123 the quick brown fox jumps over the lazy dog. ")
+    }
+    let rep_bytes: [u8] = repeated
+    let z2: Vec<u8> = formats.compress(rep_bytes)
+    let inf2: Vec<u8> = std.compress.deflate.inflate_zlib(z2.view_of(), std.compress.deflate.Options.default()) ?? []
+    mix_bytes(x, inf2.view_of())
+}
+
+priv fn multipart_work(h: u64) -> u64 {
+    let body: [u8] = MULTIPART_BODY
+    let parts: Vec<formats.Part> = formats.parse_multipart(MULTIPART_BOUNDARY, body) ?? []
+    let x: u64 = mix_u64(h, parts.len())
+    for i in 0..parts.len() {
+        x = mix_str(x, parts[i].name)
+        x = mix_opt_str(x, parts[i].filename)
+        x = mix_opt_str(x, parts[i].content_type)
+        x = mix_bytes(x, parts[i].data.view_of())
+    }
+    x
+}
+
+priv fn workload_once() -> u64 {
+    let h: u64 = CHECK_INIT
+    h = plist_work(h)
+    h = ini_work(h)
+    h = jsonptr_work(h)
+    h = json_patch_work(h)
+    h = fax_work(h)
+    h = zopfli_work(h)
+    h = multipart_work(h)
+    mix_u64(h, 7u64)
+}
+
+/// Repeats the fixed workload `iterations` times and returns the rolling checksum.
+pub fn bench_workload(iterations: u64) -> u64 {
+    let checksum: u64 = CHECK_INIT
+    for _ in 0..iterations {
+        checksum = mix_u64(checksum, workload_once())
+    }
+    checksum
+}
+
+/// `blood bench` entry point: one fixed workload per `b.step()`.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let checksum: u64 = 0u64
+    while b.step() {
+        checksum = checksum.wrapping_add(bench_workload(1u64))
+    }
+    checksum
+}
