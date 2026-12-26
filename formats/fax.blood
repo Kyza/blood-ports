@@ -31,8 +31,16 @@ priv const MODE_DATA: [u16; 11] = [1u16, 1u16, 1u16, 3u16, 3u16, 3u16, 2u16, 2u1
 priv const MODE_LEN: [u8; 11] = [4u8, 3u8, 1u8, 3u8, 6u8, 7u8, 3u8, 6u8, 7u8, 7u8, 12u8]
 priv const WHITE_DATA: [u16; 104] = [53u16, 7u16, 7u16, 8u16, 11u16, 12u16, 14u16, 15u16, 19u16, 20u16, 7u16, 8u16, 8u16, 3u16, 52u16, 53u16, 42u16, 43u16, 39u16, 12u16, 8u16, 23u16, 3u16, 4u16, 40u16, 43u16, 19u16, 36u16, 24u16, 2u16, 3u16, 26u16, 27u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 40u16, 41u16, 42u16, 43u16, 44u16, 45u16, 4u16, 5u16, 10u16, 11u16, 82u16, 83u16, 84u16, 85u16, 36u16, 37u16, 88u16, 89u16, 90u16, 91u16, 74u16, 75u16, 50u16, 51u16, 52u16, 27u16, 18u16, 23u16, 55u16, 54u16, 55u16, 100u16, 101u16, 104u16, 103u16, 204u16, 205u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 216u16, 217u16, 218u16, 219u16, 152u16, 153u16, 154u16, 24u16, 155u16, 8u16, 12u16, 13u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16]
 priv const WHITE_LEN: [u8; 104] = [8u8, 6u8, 4u8, 4u8, 4u8, 4u8, 4u8, 4u8, 5u8, 5u8, 5u8, 5u8, 6u8, 6u8, 6u8, 6u8, 6u8, 6u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 7u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 5u8, 5u8, 6u8, 7u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 6u8, 9u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8]
+priv const WHITE_DEC_DATA: [u16; 104] = [7u16, 8u16, 11u16, 12u16, 14u16, 15u16, 7u16, 8u16, 18u16, 19u16, 20u16, 27u16, 3u16, 7u16, 8u16, 23u16, 24u16, 42u16, 43u16, 52u16, 53u16, 3u16, 4u16, 8u16, 12u16, 19u16, 23u16, 24u16, 36u16, 39u16, 40u16, 43u16, 55u16, 2u16, 3u16, 4u16, 5u16, 10u16, 11u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 26u16, 27u16, 36u16, 37u16, 40u16, 41u16, 42u16, 43u16, 44u16, 45u16, 50u16, 51u16, 52u16, 53u16, 54u16, 55u16, 74u16, 75u16, 82u16, 83u16, 84u16, 85u16, 88u16, 89u16, 90u16, 91u16, 100u16, 101u16, 103u16, 104u16, 152u16, 153u16, 154u16, 155u16, 204u16, 205u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 216u16, 217u16, 218u16, 219u16, 8u16, 12u16, 13u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16]
+priv const WHITE_DEC_VALUE: [u16; 104] = [2u16, 3u16, 4u16, 5u16, 6u16, 7u16, 10u16, 11u16, 128u16, 8u16, 9u16, 64u16, 13u16, 1u16, 12u16, 192u16, 1664u16, 16u16, 17u16, 14u16, 15u16, 22u16, 23u16, 20u16, 19u16, 26u16, 21u16, 28u16, 27u16, 18u16, 24u16, 25u16, 256u16, 29u16, 30u16, 45u16, 46u16, 47u16, 48u16, 33u16, 34u16, 35u16, 36u16, 37u16, 38u16, 31u16, 32u16, 53u16, 54u16, 39u16, 40u16, 41u16, 42u16, 43u16, 44u16, 61u16, 62u16, 63u16, 0u16, 320u16, 384u16, 59u16, 60u16, 49u16, 50u16, 51u16, 52u16, 55u16, 56u16, 57u16, 58u16, 448u16, 512u16, 640u16, 576u16, 1472u16, 1536u16, 1600u16, 1728u16, 704u16, 768u16, 832u16, 896u16, 960u16, 1024u16, 1088u16, 1152u16, 1216u16, 1280u16, 1344u16, 1408u16, 1792u16, 1856u16, 1920u16, 1984u16, 2048u16, 2112u16, 2176u16, 2240u16, 2304u16, 2368u16, 2432u16, 2496u16, 2560u16]
+priv const WHITE_DEC_START: [u8; 14] = [0u8, 0u8, 0u8, 0u8, 0u8, 6u8, 12u8, 21u8, 33u8, 75u8, 91u8, 91u8, 94u8, 104u8]
+priv const WHITE_DEC_COUNT: [u8; 14] = [0u8, 0u8, 0u8, 0u8, 6u8, 6u8, 9u8, 12u8, 42u8, 16u8, 0u8, 3u8, 10u8, 0u8]
 priv const BLACK_DATA: [u16; 104] = [55u16, 2u16, 3u16, 2u16, 3u16, 3u16, 2u16, 3u16, 5u16, 4u16, 4u16, 5u16, 7u16, 4u16, 7u16, 24u16, 23u16, 24u16, 8u16, 103u16, 104u16, 108u16, 55u16, 40u16, 23u16, 24u16, 202u16, 203u16, 204u16, 205u16, 104u16, 105u16, 106u16, 107u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 108u16, 109u16, 218u16, 219u16, 84u16, 85u16, 86u16, 87u16, 100u16, 101u16, 82u16, 83u16, 36u16, 55u16, 56u16, 39u16, 40u16, 88u16, 89u16, 43u16, 44u16, 90u16, 102u16, 103u16, 15u16, 200u16, 201u16, 91u16, 51u16, 52u16, 53u16, 108u16, 109u16, 74u16, 75u16, 76u16, 77u16, 114u16, 115u16, 116u16, 117u16, 118u16, 119u16, 82u16, 83u16, 84u16, 85u16, 90u16, 91u16, 100u16, 101u16, 8u16, 12u16, 13u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16]
 priv const BLACK_LEN: [u8; 104] = [10u8, 3u8, 2u8, 2u8, 3u8, 4u8, 4u8, 5u8, 6u8, 6u8, 7u8, 7u8, 7u8, 8u8, 8u8, 9u8, 10u8, 10u8, 10u8, 11u8, 11u8, 11u8, 11u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 10u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 13u8, 11u8, 11u8, 11u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8, 12u8]
+priv const BLACK_DEC_DATA: [u16; 104] = [2u16, 3u16, 2u16, 3u16, 2u16, 3u16, 3u16, 4u16, 5u16, 4u16, 5u16, 7u16, 4u16, 7u16, 24u16, 8u16, 15u16, 23u16, 24u16, 55u16, 8u16, 12u16, 13u16, 23u16, 24u16, 40u16, 55u16, 103u16, 104u16, 108u16, 18u16, 19u16, 20u16, 21u16, 22u16, 23u16, 28u16, 29u16, 30u16, 31u16, 36u16, 39u16, 40u16, 43u16, 44u16, 51u16, 52u16, 53u16, 55u16, 56u16, 82u16, 83u16, 84u16, 85u16, 86u16, 87u16, 88u16, 89u16, 90u16, 91u16, 100u16, 101u16, 102u16, 103u16, 104u16, 105u16, 106u16, 107u16, 108u16, 109u16, 200u16, 201u16, 202u16, 203u16, 204u16, 205u16, 210u16, 211u16, 212u16, 213u16, 214u16, 215u16, 218u16, 219u16, 74u16, 75u16, 76u16, 77u16, 82u16, 83u16, 84u16, 85u16, 90u16, 91u16, 100u16, 101u16, 108u16, 109u16, 114u16, 115u16, 116u16, 117u16, 118u16, 119u16]
+priv const BLACK_DEC_VALUE: [u16; 104] = [3u16, 2u16, 1u16, 4u16, 6u16, 5u16, 7u16, 9u16, 8u16, 10u16, 11u16, 12u16, 13u16, 14u16, 15u16, 18u16, 64u16, 16u16, 17u16, 0u16, 1792u16, 1856u16, 1920u16, 24u16, 25u16, 23u16, 22u16, 19u16, 20u16, 21u16, 1984u16, 2048u16, 2112u16, 2176u16, 2240u16, 2304u16, 2368u16, 2432u16, 2496u16, 2560u16, 52u16, 55u16, 56u16, 59u16, 60u16, 320u16, 384u16, 448u16, 53u16, 54u16, 50u16, 51u16, 44u16, 45u16, 46u16, 47u16, 57u16, 58u16, 61u16, 256u16, 48u16, 49u16, 62u16, 63u16, 30u16, 31u16, 32u16, 33u16, 40u16, 41u16, 128u16, 192u16, 26u16, 27u16, 28u16, 29u16, 34u16, 35u16, 36u16, 37u16, 38u16, 39u16, 42u16, 43u16, 640u16, 704u16, 768u16, 832u16, 1280u16, 1344u16, 1408u16, 1472u16, 1536u16, 1600u16, 1664u16, 1728u16, 512u16, 576u16, 896u16, 960u16, 1024u16, 1088u16, 1152u16, 1216u16]
+priv const BLACK_DEC_START: [u8; 14] = [0u8, 0u8, 0u8, 2u8, 4u8, 6u8, 7u8, 9u8, 12u8, 14u8, 15u8, 20u8, 30u8, 84u8]
+priv const BLACK_DEC_COUNT: [u8; 14] = [0u8, 0u8, 2u8, 2u8, 2u8, 1u8, 2u8, 3u8, 2u8, 1u8, 5u8, 10u8, 54u8, 20u8]
 
 /// MSB-first bit reader over the G4 byte stream.
 priv struct FaxBitReader {
@@ -40,6 +48,7 @@ priv struct FaxBitReader {
     priv bitpos: u64,
 }
 
+@inline
 priv fn FaxBitReader.read_bit(mut r: FaxBitReader) -> Option<u8> {
     let total: u64 = r.src.len() * 8u64
     if r.bitpos >= total { return .None }
@@ -50,6 +59,7 @@ priv fn FaxBitReader.read_bit(mut r: FaxBitReader) -> Option<u8> {
     .Some(bit)
 }
 
+@inline
 priv fn mode_from_index(i: u64) -> Mode {
     if i == 0 { return Mode.Pass }
     if i == 1 { return Mode.Horizontal }
@@ -81,8 +91,27 @@ priv fn decode_mode(mut r: FaxBitReader) -> Option<Mode> {
     .None
 }
 
+@inline
 priv fn run_value(index: u64) -> u64 {
     if index < 64 { index } else { (index - 63u64) * 64u64 }
+}
+
+/// Looks up a run code among the entries of one bit length.
+@inline
+priv fn find_run_code(
+    codes: [u16],
+    values: [u16],
+    starts: [u8],
+    counts: [u8],
+    acc: u16,
+    len: u8,
+) -> Option<u64> {
+    let start: u64 = starts[len].to_u64()
+    let end: u64 = start + counts[len].to_u64()
+    for i in start..end {
+        if codes[i] == acc { return .Some(values[i].to_u64()) }
+    }
+    .None
 }
 
 priv fn decode_run_code(mut r: FaxBitReader, black: bool) -> Option<u64> {
@@ -94,17 +123,11 @@ priv fn decode_run_code(mut r: FaxBitReader, black: bool) -> Option<u64> {
         acc = (acc << 1u16) | bit.to_u16()
         len += 1u8
         if black {
-            for i in 0..104 {
-                if BLACK_LEN[i] == len && BLACK_DATA[i] == acc {
-                    return .Some(run_value(i))
-                }
-            }
+            let found: Option<u64> = find_run_code(BLACK_DEC_DATA, BLACK_DEC_VALUE, BLACK_DEC_START, BLACK_DEC_COUNT, acc, len)
+            if found is .Some(v) { return .Some(v) }
         } else {
-            for i in 0..104 {
-                if WHITE_LEN[i] == len && WHITE_DATA[i] == acc {
-                    return .Some(run_value(i))
-                }
-            }
+            let found: Option<u64> = find_run_code(WHITE_DEC_DATA, WHITE_DEC_VALUE, WHITE_DEC_START, WHITE_DEC_COUNT, acc, len)
+            if found is .Some(v) { return .Some(v) }
         }
     }
     .None
@@ -128,6 +151,7 @@ priv struct Transitions {
     priv pos: u64,
 }
 
+@inline
 priv fn Transitions.seek_back(mut t: Transitions, start: u64) {
     let last: u64 = if t.edges.len() == 0 { 0 } else { t.edges.len() - 1u64 }
     if t.pos > last { t.pos = last }
@@ -173,6 +197,7 @@ priv fn Transitions.next_color(
     .None
 }
 
+@inline
 priv fn Transitions.next(mut t: Transitions) -> Option<u64> {
     if t.pos < t.edges.len() {
         let val: u64 = t.edges[t.pos]
@@ -182,10 +207,12 @@ priv fn Transitions.next(mut t: Transitions) -> Option<u64> {
     .None
 }
 
+@inline
 priv fn Transitions.peek(t: Transitions) -> Option<u64> {
     if t.pos < t.edges.len() { .Some(t.edges[t.pos]) } else { .None }
 }
 
+@inline
 priv fn Transitions.skip(mut t: Transitions, n: u64) {
     t.pos += n
 }
@@ -279,7 +306,10 @@ priv fn pels_line(transitions: Vec<u64>, width: u64) -> Vec<u8> {
 /// Decodes a Group 4 image into `height` rows of `width` pixels (0 black, 255 white).
 /// Missing trailing all-white rows before the EOFB are padded, matching fax.
 pub fn decode_g4(data: [u8], width: u64, height: u64) -> Vec<u8> fails { Error } {
-    let out: Vec<u8> = []
+    if width > 0u64 && height > std.u64.MAX / width {
+        fail Error.InvalidFaxData
+    }
+    let out: Vec<u8> = Vec.with_capacity(width * height)
     let reference: Vec<u64> = []
     let reader: FaxBitReader = FaxBitReader { src: data, bitpos: 0 }
     let emitted: u64 = 0
@@ -288,7 +318,7 @@ pub fn decode_g4(data: [u8], width: u64, height: u64) -> Vec<u8> fails { Error }
         if res.status is .End { break }
         reference = res.transitions.clone()
         let row: Vec<u8> = pels_line(res.transitions, width)
-        for px in row { out.push(px) }
+        out.push_bytes(row.view_of())
         emitted += 1
     }
     while emitted < height {
@@ -305,6 +335,7 @@ priv struct FaxBitWriter {
     priv nbits: u64,
 }
 
+@inline
 priv fn FaxBitWriter.write_bit(mut w: FaxBitWriter, bit: u8) {
     w.cur = (w.cur << 1u8) | (bit & 1u8)
     w.nbits += 1u64
@@ -315,6 +346,7 @@ priv fn FaxBitWriter.write_bit(mut w: FaxBitWriter, bit: u8) {
     }
 }
 
+@inline
 priv fn FaxBitWriter.write_code(mut w: FaxBitWriter, data: u16, len: u8) {
     let i: u8 = 0
     while i < len {
@@ -387,8 +419,10 @@ pub fn encode_g4(pixels: [u8], width: u64, height: u64) -> Vec<u8> fails { Error
     if pixels.len() < need { fail Error.InvalidFaxData }
     let w: FaxBitWriter = FaxBitWriter { out: [], cur: 0u8, nbits: 0u64 }
     let reference: Vec<u64> = []
+    let positions: Vec<u64> = Vec.with_capacity(64u64)
+    let current: Vec<u64> = Vec.with_capacity(64u64)
     for y in 0..height {
-        let positions: Vec<u64> = []
+        positions.clear()
         let prev_black: bool = false
         for x in 0..width {
             let black: bool = pixels[y * width + x] == 0u8
@@ -397,7 +431,7 @@ pub fn encode_g4(pixels: [u8], width: u64, height: u64) -> Vec<u8> fails { Error
                 prev_black = black
             }
         }
-        let current: Vec<u64> = []
+        current.clear()
         let transitions: Transitions = Transitions { edges: reference.clone(), pos: 0 }
         let a0: u64 = 0
         let color_black: bool = false

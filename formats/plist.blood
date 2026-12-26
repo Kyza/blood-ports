@@ -25,6 +25,7 @@ pub enum Value {
 }
 
 /// Whether `pat` occurs in `text` at byte offset `pos`.
+@inline
 priv fn starts_at(text: str, pos: u64, pat: str) -> bool {
     let n: u64 = text.len()
     let m: u64 = pat.len()
@@ -48,6 +49,7 @@ priv struct XmlReader {
     priv pos: u64
 }
 
+@inline
 priv fn XmlReader.skip_ws(mut r: XmlReader) {
     let n: u64 = r.src.len()
     while r.pos < n {
@@ -121,9 +123,17 @@ priv fn XmlReader.read_close_tag(mut r: XmlReader) -> str fails { Error } {
 
 /// Decodes XML predefined and numeric entities in one text run.
 priv fn decode_xml_entities(raw: str) -> str {
+    let n: u64 = raw.len()
+    let first_amp: u64 = n
+    for j in 0..n {
+        if raw.byte(j) == '&' {
+            first_amp = j
+            break
+        }
+    }
+    if first_amp == n { return raw.clone() }
     let out: str = ""
     let i: u64 = 0
-    let n: u64 = raw.len()
     while i < n {
         let b: u8 = raw.byte(i)
         if b == '&' {
@@ -221,7 +231,7 @@ priv fn XmlReader.read_text_until_close(mut r: XmlReader, expected: str) -> str 
         } else {
             let start: u64 = r.pos
             while r.pos < n && r.src.byte(r.pos) != '<' { r.pos += 1 }
-            out.push(decode_xml_entities(r.src[start..r.pos]))
+            out.push(decode_xml_entities(r.src[start..r.pos].clone()))
         }
     }
 }

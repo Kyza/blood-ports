@@ -633,3 +633,33 @@ test "multipart supports preamble, transport padding, empty closing boundary and
     assert parse_multipart_error("X-BOUNDARY", missing_close_bytes) == .Some(formats.Error.IncompleteMultipart)
     assert parse_multipart_error("", pre_bytes) == .Some(formats.Error.InvalidBoundary)
 }
+
+
+test "fax G4 round-trips mixed run lengths including makeup codes" {
+    let width: u64 = 256u64
+    let height: u64 = 4u64
+    let pixels: Vec<u8> = []
+    for y in 0..height {
+        for x in 0..width {
+            let black: bool = if y == 0u64 {
+                x < 70u64 || (x >= 140u64 && x < 210u64)
+            } else if y == 1u64 {
+                x < 70u64 || (x >= 140u64 && x < 210u64)
+            } else if y == 2u64 {
+                x < 130u64
+            } else {
+                x < 17u64 || (x >= 34u64 && x < 51u64) || x >= 200u64
+            }
+            pixels.push(if black { 0u8 } else { 255u8 })
+        }
+    }
+    let enc: Vec<u8> = formats.encode_g4(pixels.view_of(), width, height)?
+    let dec: Vec<u8> = formats.decode_g4(enc.view_of(), width, height)?
+    assert dec.len() == pixels.len()
+    assert dec == pixels
+}
+
+test "bench workload checksum matches the Rust reference" {
+    assert formats.bench_workload(1u64) == 9453458172421281147u64
+    assert formats.bench_workload(5u64) == 9415018687742015611u64
+}
