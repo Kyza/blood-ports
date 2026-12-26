@@ -1,0 +1,80 @@
+// Shared private helpers for the `text` package.
+//
+// Support code for the ports in this package; case helpers follow heck 0.5.0
+// (MIT OR Apache-2.0), Copyright (c) 2016 Varun Sudhakaran.
+namespace text
+
+priv fn min_u64(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+priv fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+/// Unicode scalars of `s` as raw code points.
+priv fn chars_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        out.push(c.to_u64().to_u32())
+    }
+    out
+}
+
+/// Whether scalar `c` is an uppercase letter (simple case mapping).
+priv fn is_upper_char(c: std.text.Char) -> bool {
+    std.text.is_alphabetic(c)
+        && std.text.lower_char(c) != c
+        && std.text.upper_char(c) == c
+}
+
+/// Whether scalar `c` is a lowercase letter (simple case mapping).
+priv fn is_lower_char(c: std.text.Char) -> bool {
+    std.text.is_alphabetic(c)
+        && std.text.lower_char(c) == c
+        && std.text.upper_char(c) != c
+}
+
+/// `s` with ASCII letters lowercased.
+priv fn ascii_lower(s: str) -> str {
+    let out: str = ""
+    for c in s.chars() {
+        if c >= 'A' && c <= 'Z' {
+            out.push(std.text.from_scalar((c.to_u64() + 32u64).to_u32()))
+        } else {
+            out.push(std.text.from_scalar(c.to_u64().to_u32()))
+        }
+    }
+    out
+}
+
+/// Whether `s` ends with `a` followed by `b`.
+priv fn ends_with_pair(s: str, a: str, b: str) -> bool {
+    let n: u64 = s.len()
+    let al: u64 = a.len()
+    let bl: u64 = b.len()
+    n >= al + bl && std.text.matches_at(s, n - al - bl, a) && std.text.matches_at(s, n - bl, b)
+}
+
+/// First `keep` bytes of `s` followed by `repl`.
+priv fn replace_tail(s: str, keep: u64, repl: str) -> str {
+    let out: str = s[..keep].clone()
+    out.push(repl.clone())
+    out
+}
+
+/// `s` without its last `count` bytes.
+priv fn drop_last(s: str, count: u64) -> str {
+    let out: str = s[..s.len() - count].clone()
+    out
+}
+
+/// Whether any string in `list` is a suffix of `s`.
+priv fn ends_with_any(s: str, list: [str]) -> bool {
+    for item in list {
+        if s.ends_with(item) {
+            return true
+        }
+    }
+    false
+}

@@ -1,0 +1,36 @@
+// Shared error type for the `text` package parsers.
+namespace text
+
+/// Error kind tag shared by the mime and email parsers.
+@derive(Copy, Eq)
+pub enum ErrorKind {
+    // mime
+    MissingSlash
+    MissingEqual
+    MissingQuote
+    InvalidToken
+    // email
+    InvalidCharacter
+    MissingSeparator
+    LocalPartEmpty
+    LocalPartTooLong
+    DomainEmpty
+    DomainTooLong
+    SubDomainEmpty
+    SubDomainTooLong
+    DomainTooFew
+    DomainInvalidSeparator
+    UnbalancedQuotes
+    InvalidComment
+    InvalidIPAddress
+    UnsupportedDomainLiteral
+    UnsupportedDisplayName
+    MissingDisplayName
+    MissingEndBracket
+}
+
+/// Error returned by `Mime.parse` and `EmailAddress.parse`.
+@derive(Copy, Eq)
+pub struct Error {
+    pub kind: ErrorKind
+}

@@ -1,0 +1,190 @@
+// ASCII table rendering for the `text` package.
+//
+// Ported from comfy-table 8.0.1 (MIT), Copyright (c) 2020 Nils André.
+// Uses the upstream `ASCII_FULL` preset (`+---+` top/bottom, `| cell |` rows with one
+// space of padding on each side, `+===+` header separator, `|---+---|` row separators)
+// and left alignment. Dynamic content arrangement is replaced by a simple
+// `set_max_width` that shrinks the widest columns and wraps wrapped cell lines with
+// `textwrap.wrap`; colours, styling and terminal-width detection are not ported.
+namespace text
+
+/// A table with an optional header row and zero or more body rows.
+pub struct Table {
+    head: Vec<str>
+    has_head: bool
+    body: Vec<Vec<str>>
+    limit: u64
+    has_limit: bool
+}
+
+/// Creates an empty table.
+pub fn Table.new() -> Table {
+    Table { head: [], has_head: false, body: [], limit: 0u64, has_limit: false }
+}
+
+/// Sets the header row.
+pub fn Table.header(mut t: Table, cells: Vec<str>) {
+    t.head = cells.clone()
+    t.has_head = true
+}
+
+/// Appends a body row.
+pub fn Table.row(mut t: Table, cells: Vec<str>) {
+    t.body.push(cells.clone())
+}
+
+/// Sets a maximum table width; columns are shrunk (down to one content column each)
+/// and their cell lines wrapped with `textwrap.wrap` to fit.
+pub fn Table.set_max_width(mut t: Table, width: u64) {
+    t.limit = width
+    t.has_limit = true
+}
+
+priv fn touch_widths(mut widths: Vec<u64>, cells: Vec<str>) {
+    for c in 0..cells.len() {
+        let lines: Vec<str> = cells[c].split("\n")
+        for line in lines {
+            let w: u64 = std.text.str_width(line)
+            if w > widths[c] {
+                widths[c] = w
+            }
+        }
+    }
+}
+
+priv fn border_line(widths: Vec<u64>, fill: str, left: str, mid: str, right: str) -> str {
+    let out: str = ""
+    out.push(left.clone())
+    for c in 0..widths.len() {
+        if c > 0u64 {
+            out.push(mid.clone())
+        }
+        out.push(std.text.repeat(fill.clone(), widths[c] + 2u64))
+    }
+    out.push(right.clone())
+    out
+}
+
+priv fn wrap_cell(cell: str, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let parts: Vec<str> = cell.split("\n")
+    for p in parts {
+        if std.text.str_width(p) > width {
+            let wrapped: Vec<str> = wrap(p, width)
+            for w in move wrapped {
+                out.push(w)
+            }
+        } else {
+            out.push(p.clone())
+        }
+    }
+    out
+}
+
+priv fn render_row_lines(cells: Vec<str>, widths: Vec<u64>) -> Vec<str> {
+    let ncols: u64 = widths.len()
+    let matrix: Vec<Vec<str>> = []
+    let height: u64 = 1u64
+    for c in 0..ncols {
+        let cell: str = if c < cells.len() { cells[c].clone() } else { "" }
+        let lines: Vec<str> = wrap_cell(cell, widths[c])
+        if lines.len() > height {
+            height = lines.len()
+        }
+        matrix.push(lines)
+    }
+    let out: Vec<str> = []
+    for l in 0..height {
+        let line: str = "|"
+        for c in 0..ncols {
+            line.push(" ")
+            let cell_line: str = if l < matrix[c].len() { matrix[c][l].clone() } else { "" }
+            let w: u64 = std.text.str_width(cell_line)
+            line.push(cell_line)
+            if widths[c] > w {
+                line.push(std.text.repeat(" ", widths[c] - w))
+            }
+            line.push(" ")
+            line.push("|")
+        }
+        out.push(line)
+    }
+    out
+}
+
+/// Renders the table as newline-separated lines (no trailing newline).
+pub fn Table.render(t: Table) -> str {
+    let ncols: u64 = 0u64
+    if t.has_head && t.head.len() > ncols {
+        ncols = t.head.len()
+    }
+    for r in t.body {
+        if r.len() > ncols {
+            ncols = r.len()
+        }
+    }
+    if ncols == 0u64 {
+        return ""
+    }
+    let widths: Vec<u64> = []
+    for _ in 0..ncols {
+        widths.push(0u64)
+    }
+    if t.has_head {
+        touch_widths(mut widths, t.head.clone())
+    }
+    for r in t.body {
+        touch_widths(mut widths, r.clone())
+    }
+    if t.has_limit {
+        let overhead: u64 = 3u64 * ncols + 1u64
+        let budget: u64 = if t.limit > overhead { t.limit - overhead } else { ncols }
+        let sum: u64 = 0u64
+        for w in widths {
+            sum += w
+        }
+        let total: u64 = sum
+        while total > budget {
+            let best: u64 = 0u64
+            let best_w: u64 = 1u64
+            for c in 0..ncols {
+                if widths[c] > best_w {
+                    best_w = widths[c]
+                    best = c
+                }
+            }
+            if best_w <= 1u64 {
+                break
+            }
+            widths[best] -= 1u64
+            total -= 1u64
+        }
+    }
+    let lines: Vec<str> = []
+    lines.push(border_line(widths, "-", "+", "+", "+"))
+    if t.has_head {
+        let hl: Vec<str> = render_row_lines(t.head.clone(), widths)
+        for l in move hl {
+            lines.push(l)
+        }
+        lines.push(border_line(widths, "=", "+", "=", "+"))
+    }
+    for r in 0..t.body.len() {
+        let rl: Vec<str> = render_row_lines(t.body[r].clone(), widths)
+        for l in move rl {
+            lines.push(l)
+        }
+        if r + 1u64 < t.body.len() {
+            lines.push(border_line(widths, "-", "|", "+", "|"))
+        }
+    }
+    lines.push(border_line(widths, "-", "+", "+", "+"))
+    let out: str = ""
+    for i in 0..lines.len() {
+        if i > 0u64 {
+            out.push("\n")
+        }
+        out.push(lines[i].clone())
+    }
+    out
+}

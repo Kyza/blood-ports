@@ -1,0 +1,410 @@
+// Email address validation for the `text` package.
+//
+// Ported from email_address 0.3.1 (MIT OR Apache-2.0), Copyright 2025 Simon Johnston.
+// Implements the upstream default parser options: display names allowed, domain literals
+// allowed, minimum sub-domains 0, local part limited to 64 bytes. The diesel/sqlx/serde/
+// utoipa/zeroize integrations are not ported.
+namespace text
+
+priv const LOCAL_PART_MAX_LENGTH: u64 = 64u64
+priv const DOMAIN_MAX_LENGTH: u64 = 254u64
+priv const SUB_DOMAIN_MAX_LENGTH: u64 = 63u64
+
+/// A parsed email address. The raw string is private; use `EmailAddress.parse`,
+/// `is_valid` and `to_str`.
+pub struct EmailAddress {
+    raw: str
+}
+
+/// Finds the last ` <` sequence outside double quotes (honouring backslash escapes
+/// inside quotes), matching the upstream display-name separator scan.
+priv fn find_display_separator(text: str) -> Option<u64> {
+    let in_quote: bool = false
+    let escaped: bool = false
+    let sep: Option<u64> = .None
+    let n: u64 = text.len()
+    let i: u64 = 0u64
+    while i < n {
+        let d: std.text.Decoded = std.text.decode_char(text, i)
+        if !in_quote && i + 1u64 < n && text.byte(i) == ' ' && text.byte(i + 1u64) == '<' {
+            sep = .Some(i)
+        }
+        if escaped {
+            escaped = false
+        } else if in_quote && d.c == '\\' {
+            escaped = true
+        } else if d.c == '"' {
+            in_quote = !in_quote
+        }
+        i += d.len
+    }
+    sep
+}
+
+/// Splits `Name <addr>` into `(display, email)`; a missing display part yields `("", text)`.
+priv fn split_display_email(text: str) -> (str, str) fails { Error } {
+    let sep: Option<u64> = find_display_separator(text)
+    let .Some(index) = sep else {
+        return ("", text.clone())
+    }
+    let left: str = text[..index].clone()
+    let right: str = text[index + 2u64..].clone()
+    let right_trim: str = right.trim()
+    if !right_trim.ends_with(">") {
+        fail Error { kind: .MissingEndBracket }
+    }
+    let email: str = right_trim[..right_trim.len() - 1u64].clone()
+    let display: str = left.trim()
+    (display, email)
+}
+
+/// Splits an address at its last `@`.
+priv fn split_local_domain(email: str) -> (str, str) fails { Error } {
+    let at: u64 = email.rfind("@") catch {
+        std.NotFound { .. } => fail Error { kind: .MissingSeparator }
+    }
+    let local: str = email[..at].clone()
+    let domain: str = email[at + 1u64..].clone()
+    (local, domain)
+}
+
+priv fn is_vchar_char(c: std.text.Char) -> bool {
+    c >= 0x21u32 && c <= 0x7Eu32
+}
+
+priv fn is_wsp_char(c: std.text.Char) -> bool {
+    c == ' ' || c == '\t'
+}
+
+priv fn is_qtext_char(c: std.text.Char) -> bool {
+    c == 0x21u32
+        || (c >= 0x23u32 && c <= 0x5Bu32)
+        || (c >= 0x5Du32 && c <= 0x7Eu32)
+        || c > 0x7Fu32
+}
+
+/// RFC 5322 quoted-string content (`qcontent = qtext / quoted-pair`).
+priv fn is_qcontent(s: str) -> bool {
+    let n: u64 = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let d: std.text.Decoded = std.text.decode_char(s, i)
+        if d.c == '\\' {
+            let next_pos: u64 = i + d.len
+            if next_pos >= n {
+                return false
+            }
+            let d2: std.text.Decoded = std.text.decode_char(s, next_pos)
+            if !is_vchar_char(d2.c) {
+                return false
+            }
+            i = next_pos + d2.len
+        } else if is_wsp_char(d.c) || is_qtext_char(d.c) {
+            i += d.len
+        } else {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_atext(c: std.text.Char) -> bool {
+    std.text.is_alphanumeric(c)
+        || c == '!'
+        || c == '#'
+        || c == '$'
+        || c == '%'
+        || c == '&'
+        || c == '\''
+        || c == '*'
+        || c == '+'
+        || c == '-'
+        || c == '/'
+        || c == '='
+        || c == '?'
+        || c == '^'
+        || c == '_'
+        || c == '`'
+        || c == '{'
+        || c == '|'
+        || c == '}'
+        || c == '~'
+        || c > 0x7Fu32
+}
+
+priv fn is_atom(s: str) -> bool {
+    if s.len() == 0u64 {
+        return false
+    }
+    for c in s.chars() {
+        if !is_atext(c) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_dot_atom_text(s: str) -> bool {
+    let parts: Vec<str> = s.split(".")
+    for p in parts {
+        if !is_atom(p) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn validate_quoted_local_part(part: str) fails { Error } {
+    if !is_qcontent(part) {
+        fail Error { kind: .InvalidCharacter }
+    }
+}
+
+priv fn validate_unquoted_local_part(part: str) fails { Error } {
+    if !is_dot_atom_text(part) {
+        fail Error { kind: .InvalidCharacter }
+    }
+}
+
+priv fn validate_local_part(part: str) fails { Error } {
+    if part.len() == 0u64 {
+        fail Error { kind: .LocalPartEmpty }
+    }
+    if part.len() > LOCAL_PART_MAX_LENGTH {
+        fail Error { kind: .LocalPartTooLong }
+    }
+    if part.byte(0) == '"' && part.byte(part.len() - 1u64) == '"' {
+        if part.len() <= 2u64 {
+            fail Error { kind: .LocalPartEmpty }
+        }
+        validate_quoted_local_part(part[1u64..part.len() - 1u64])?
+    } else {
+        validate_unquoted_local_part(part)?
+    }
+}
+
+priv fn is_domain_label_char(c: std.text.Char) -> bool {
+    (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c == '-'
+        || c > 0x7Fu32
+}
+
+priv fn is_dtext_char(c: std.text.Char) -> bool {
+    (c >= 0x21u32 && c <= 0x5Au32) || (c >= 0x5Eu32 && c <= 0x7Eu32) || c > 0x7Fu32
+}
+
+priv fn is_valid_ipv4(s: str) -> bool {
+    let parts: Vec<str> = s.split(".")
+    if parts.len() != 4u64 {
+        return false
+    }
+    for p in parts {
+        if p.len() == 0u64 || p.len() > 3u64 {
+            return false
+        }
+        if p.byte(0) == '0' && p.len() > 1u64 {
+            return false
+        }
+        let v: u64 = 0u64
+        for c in p.chars() {
+            if c < '0' || c > '9' {
+                return false
+            }
+            v = v * 10u64 + (c.to_u64() - 48u64)
+        }
+        if v > 255u64 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn is_hex_group(g: str) -> bool {
+    if g.len() == 0u64 || g.len() > 4u64 {
+        return false
+    }
+    for c in g.chars() {
+        let ok: bool = (c >= '0' && c <= '9')
+            || (c >= 'a' && c <= 'f')
+            || (c >= 'A' && c <= 'F')
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_opt(s: str, needle: str) -> Option<u64> {
+    let at: u64 = s.find(needle) catch {
+        std.NotFound { .. } => return .None
+    }
+    .Some(at)
+}
+
+/// Number of 16-bit groups in one side of an IPv6 literal, or -1 when malformed.
+/// `allow_ipv4_tail` lets the final group be a dotted-quad (counted as two groups).
+priv fn ipv6_side_groups(side: str, allow_ipv4_tail: bool) -> i64 {
+    if side.len() == 0u64 {
+        return 0i64
+    }
+    let parts: Vec<str> = side.split(":")
+    let count: u64 = parts.len()
+    let total: i64 = 0i64
+    for idx in 0..count {
+        let g: str = parts[idx]
+        if g.len() == 0u64 {
+            return -1i64
+        }
+        if idx + 1u64 == count && allow_ipv4_tail && g.contains(".") {
+            if !is_valid_ipv4(g) {
+                return -1i64
+            }
+            total += 2i64
+        } else {
+            if !is_hex_group(g) {
+                return -1i64
+            }
+            total += 1i64
+        }
+    }
+    total
+}
+
+priv fn is_valid_ipv6(s: str) -> bool {
+    if s.len() == 0u64 {
+        return false
+    }
+    let dbl: Option<u64> = find_opt(s, "::")
+    if dbl is .None {
+        let total: i64 = ipv6_side_groups(s, true)
+        return total == 8i64
+    }
+    let pos: u64 = dbl ?? 0u64
+    let head: str = s[..pos].clone()
+    let tail: str = s[pos + 2u64..].clone()
+    if find_opt(tail, "::") is .Some(_) {
+        return false
+    }
+    let hg: i64 = ipv6_side_groups(head, false)
+    if hg < 0i64 {
+        return false
+    }
+    let tg: i64 = ipv6_side_groups(tail, true)
+    if tg < 0i64 {
+        return false
+    }
+    hg + tg <= 7i64
+}
+
+priv fn validate_literal_domain(part: str) fails { Error } {
+    for c in part.chars() {
+        if !is_dtext_char(c) {
+            fail Error { kind: .InvalidCharacter }
+        }
+    }
+    let tagged: bool = part.len() >= 5u64
+        && part.is_char_boundary(5u64)
+        && ascii_lower(part[..5u64].clone()) == "ipv6:"
+    let ok: bool = if tagged {
+        is_valid_ipv6(part[5u64..].clone())
+    } else {
+        is_valid_ipv4(part) || is_valid_ipv6(part)
+    }
+    if !ok {
+        fail Error { kind: .InvalidIPAddress }
+    }
+}
+
+priv fn validate_text_domain(part: str) fails { Error } {
+    let subs: Vec<str> = part.split(".")
+    for sub in subs {
+        if sub.len() == 0u64 {
+            fail Error { kind: .SubDomainEmpty }
+        }
+        let d0: std.text.Decoded = std.text.decode_char(sub, 0u64)
+        if !std.text.is_alphanumeric(d0.c) {
+            fail Error { kind: .InvalidCharacter }
+        }
+        let last_start: u64 = std.text.char_start_before(sub, sub.len())
+        let dl: std.text.Decoded = std.text.decode_char(sub, last_start)
+        if !std.text.is_alphanumeric(dl.c) {
+            fail Error { kind: .InvalidCharacter }
+        }
+        if sub.len() > SUB_DOMAIN_MAX_LENGTH {
+            fail Error { kind: .SubDomainTooLong }
+        }
+        for c in sub.chars() {
+            if !is_domain_label_char(c) {
+                fail Error { kind: .InvalidCharacter }
+            }
+        }
+    }
+}
+
+priv fn validate_domain(part: str) fails { Error } {
+    if part.len() == 0u64 {
+        fail Error { kind: .DomainEmpty }
+    }
+    if part.len() > DOMAIN_MAX_LENGTH {
+        fail Error { kind: .DomainTooLong }
+    }
+    if part.byte(0) == '[' && part.byte(part.len() - 1u64) == ']' {
+        if part.len() <= 2u64 {
+            fail Error { kind: .InvalidIPAddress }
+        }
+        validate_literal_domain(part[1u64..part.len() - 1u64])?
+    } else {
+        validate_text_domain(part)?
+    }
+}
+
+priv fn validate_address(address: str) fails { Error } {
+    let (display, email): (str, str) = split_display_email(address)?
+    let (local, domain): (str, str) = split_local_domain(email)?
+    if display.len() == 0u64 && local.len() > 0u64 && local.byte(0) == '<' {
+        fail Error { kind: .MissingDisplayName }
+    }
+    validate_local_part(local)?
+    validate_domain(domain)?
+}
+
+/// Parses and validates an email address, returning the opaque `EmailAddress` wrapper.
+/// Accepts display-name form (`Name <addr@example.com>`), quoted local parts,
+/// Unicode local parts and domains, and domain literals (`user@[192.168.2.1]`,
+/// `user@[IPv6:2001:db8::1]`). Rejects comments (an upstream limitation), empty local
+/// parts or domains, and labels outside RFC 1034 LDH characters (ASCII letters, digits,
+/// hyphen) or non-ASCII Unicode.
+pub fn EmailAddress.parse(s: str) -> EmailAddress fails { Error } {
+    validate_address(s)?
+    EmailAddress { raw: s.clone() }
+}
+
+/// Alias for `EmailAddress.parse` with an explicit email name.
+pub fn parse_email(s: str) -> EmailAddress fails { Error } {
+    EmailAddress.parse(s)?
+}
+
+/// Whether `s` is a valid email address.
+pub fn is_valid(s: str) -> bool {
+    let .Ok(_) = try EmailAddress.parse(s) else {
+        return false
+    }
+    true
+}
+
+/// Static-method form of `is_valid`.
+pub fn EmailAddress.is_valid(s: str) -> bool {
+    is_valid(s)
+}
+
+/// The original address string.
+pub fn to_str(e: EmailAddress) -> str {
+    e.raw.clone()
+}
+
+/// Method form of `to_str`.
+pub fn EmailAddress.to_str(e: EmailAddress) -> str {
+    e.raw.clone()
+}
