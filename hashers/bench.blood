@@ -1,0 +1,77 @@
+// Benchmark workload for the hashers package.
+// One fixed batch exercises every ported hash function over 64 B, 1 KiB and 64 KiB
+// buffers, with all seed and key variants, and folds every output into a checksum.
+namespace hashers
+
+priv const BENCH_SEEDS: [u64; 3] = [0, 1, 42]
+priv const BENCH_KEYS_A: [u64; 3] = [0, 1, 42]
+priv const BENCH_KEYS_B: [u64; 3] = [0, 2, 7]
+priv const BENCH_MIX: u64 = 0x9e3779b97f4a7c15
+
+@overflow(wrap)
+priv fn bench_mix(acc: u64, h: u64) -> u64 {
+    (acc ^ h) * BENCH_MIX
+}
+
+priv fn bench_buffer(size: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(size)
+    let i: u64 = 0
+    while i < size {
+        out.push(i.to_u8())
+        i += 1
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn bench_size(data: [u8], acc0: u64) -> u64 {
+    let acc: u64 = acc0
+    acc = bench_mix(acc, seahash(data))
+    acc = bench_mix(acc, fxhash64(data))
+    acc = bench_mix(acc, fxhash32(data).to_u64())
+    acc = bench_mix(acc, rustc_hash64(data))
+    acc = bench_mix(acc, rustc_hash32(data).to_u64())
+    let seed_idx: u64 = 0
+    while seed_idx < 3 {
+        let seed: u64 = BENCH_SEEDS[seed_idx]
+        acc = bench_mix(acc, seahash_seeded(data, seed))
+        acc = bench_mix(acc, xxh32(data, seed.to_u32()).to_u64())
+        acc = bench_mix(acc, xxh64(data, seed))
+        acc = bench_mix(acc, xxh3_64(data, seed))
+        acc = bench_mix(acc, foldhash(data, seed))
+        seed_idx += 1
+    }
+    let key_idx: u64 = 0
+    while key_idx < 3 {
+        acc = bench_mix(acc, ahash(data, BENCH_KEYS_A[key_idx], BENCH_KEYS_B[key_idx]))
+        key_idx += 1
+    }
+    acc
+}
+
+/// Runs one fixed batch of every hash function; repeats it `iterations` times and returns
+/// the rolling checksum.
+@overflow(wrap)
+pub fn bench_workload(iterations: u64) -> u64 {
+    let buf64: Vec<u8> = bench_buffer(64)
+    let buf1k: Vec<u8> = bench_buffer(1024)
+    let buf64k: Vec<u8> = bench_buffer(65536)
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < iterations {
+        acc = bench_size(buf64.view_of(), acc)
+        acc = bench_size(buf1k.view_of(), acc)
+        acc = bench_size(buf64k.view_of(), acc)
+        i += 1
+    }
+    acc
+}
+
+/// `blood bench` entry point: each step runs one fixed batch.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 {
+    let checksum: u64 = 0
+    while b.step() {
+        checksum = bench_workload(1)
+    }
+    checksum
+}
