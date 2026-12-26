@@ -9,6 +9,7 @@ priv const SEA_DIFFUSE_MUL: u64 = 0x6eed0e9da4d94a4f
 
 /// `diffuse(x) = j(h(j(x)))` where `j(x) = x * 0x6eed0e9da4d94a4f` and
 /// `h(x) = (x >> 32) >> (x >> 60)`, all wrapping modulo 2^64.
+@inline(never)
 @overflow(wrap)
 priv fn diffuse(x: u64) -> u64 {
     let v: u64 = x * SEA_DIFFUSE_MUL
@@ -19,6 +20,7 @@ priv fn diffuse(x: u64) -> u64 {
     v
 }
 
+@inline
 @overflow(wrap)
 priv fn read_int_le(data: [u8], at: u64, len: u64) -> u64 {
     let x: u64 = 0
@@ -48,10 +50,16 @@ pub fn seahash_seeded(data: [u8], seed: u64) -> u64 {
     let d: u64 = SEA_INIT_D * seed
     let n: u64 = data.len()
     let pos: u64 = 0
+    while n - pos >= 32 {
+        a = diffuse(a ^ read_u64_le(data, pos))
+        b = diffuse(b ^ read_u64_le(data, pos + 8))
+        c = diffuse(c ^ read_u64_le(data, pos + 16))
+        d = diffuse(d ^ read_u64_le(data, pos + 24))
+        pos += 32
+    }
     while pos < n {
         let rem: u64 = n - pos
-        let take: u64 = if rem < 8 { rem } else { 8 }
-        let word: u64 = read_int_le(data, pos, take)
+        let word: u64 = if rem >= 8 { read_u64_le(data, pos) } else { read_int_le(data, pos, rem) }
         let next: u64 = diffuse(a ^ word)
         a = b
         b = c

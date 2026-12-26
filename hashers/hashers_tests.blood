@@ -35,6 +35,21 @@ test "seahash seeded vectors" {
     assert hashers.seahash_seeded(b"hello", 1) == hashers.seahash(b"hello")
 }
 
+test "seahash 32-byte block boundaries" {
+    let b31: Vec<u8> = seq_bytes(31)
+    assert hashers.seahash(b31) == 1679196416022957827
+    assert hashers.seahash_seeded(b31, 42) == 6060099315745245861
+    let b32: Vec<u8> = seq_bytes(32)
+    assert hashers.seahash(b32) == 3416832228826161231
+    assert hashers.seahash_seeded(b32, 42) == 16870880157809883307
+    let b33: Vec<u8> = seq_bytes(33)
+    assert hashers.seahash(b33) == 5639858099146861076
+    assert hashers.seahash_seeded(b33, 42) == 13780108335474753989
+    let b64: Vec<u8> = seq_bytes(64)
+    assert hashers.seahash(b64) == 13143747251591502704
+    assert hashers.seahash_seeded(b64, 42) == 944728952320642254
+}
+
 //
 // xxhash
 //

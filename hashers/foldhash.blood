@@ -39,6 +39,7 @@ priv fn hash_bytes_short(data: [u8], accumulator: u64) -> u64 {
 }
 
 /// Hashes more than 16 bytes (foldhash `hash_bytes_long`).
+@inline(never)
 @overflow(wrap)
 priv fn hash_bytes_long(data: [u8], accumulator: u64) -> u64 {
     let n: u64 = data.len()
@@ -53,6 +54,8 @@ priv fn hash_bytes_long(data: [u8], accumulator: u64) -> u64 {
             let s5: u64 = s0 + FH_SEED5
             let rem: u64 = n
             while rem > 256 {
+                // gives the bounds prover the 96-byte chunk fact for the 12 loads below
+                if off + 96 > n { break }
                 s0 = mul_fold64(read_u64_le(data, off) ^ s0, read_u64_le(data, off + 48) ^ FH_SEED0)
                 s1 = mul_fold64(read_u64_le(data, off + 8) ^ s1, read_u64_le(data, off + 56) ^ FH_SEED0)
                 s2 = mul_fold64(read_u64_le(data, off + 16) ^ s2, read_u64_le(data, off + 64) ^ FH_SEED0)

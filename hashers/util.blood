@@ -5,34 +5,25 @@
 namespace hashers
 
 /// Reads a little-endian `u32` at byte offset `at` (caller guarantees 4 bytes remain).
+@inline
 priv fn read_u32_le(data: [u8], at: u64) -> u32 {
     std.bytes.load_u32_le(data, at)
 }
 
 /// Reads a little-endian `u64` at byte offset `at` (caller guarantees 8 bytes remain).
+@inline
 priv fn read_u64_le(data: [u8], at: u64) -> u64 {
     std.bytes.load_u64_le(data, at)
 }
 
 /// Low and high 64-bit halves of the unsigned 128-bit product `a * b`.
-@overflow(wrap)
+@inline
 priv fn mul_wide(a: u64, b: u64) -> (u64, u64) {
-    let al: u64 = a & 0xffff_ffff
-    let ah: u64 = a >> 32
-    let bl: u64 = b & 0xffff_ffff
-    let bh: u64 = b >> 32
-    let ll: u64 = al * bl
-    let lh: u64 = al * bh
-    let hl: u64 = ah * bl
-    let hh: u64 = ah * bh
-    let mid: u64 = (ll >> 32) + (lh & 0xffff_ffff) + (hl & 0xffff_ffff)
-    let lo: u64 = (ll & 0xffff_ffff) | (mid << 32)
-    let hi: u64 = hh + (lh >> 32) + (hl >> 32) + (mid >> 32)
-    (lo, hi)
+    (std.u64.wrapping_mul(a, b), std.u64.mul_hi(a, b))
 }
 
 /// XOR of the low and high halves of the unsigned 128-bit product `a * b`.
+@inline
 priv fn mul_fold64(a: u64, b: u64) -> u64 {
-    let (lo, hi): (u64, u64) = mul_wide(a, b)
-    lo ^ hi
+    std.u64.wrapping_mul(a, b) ^ std.u64.mul_hi(a, b)
 }
