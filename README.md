@@ -27,3 +27,5 @@ blood lint
 ```
 
 Individual packages can be tested from their own directory, for example `cd hashers && blood test`.
+
+Benchmark results and verification commands: `BENCHMARKS.md`.
