@@ -65,7 +65,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 <div class="cards">
   <div class="card"><div class="num">46</div><div class="label">source crates ported</div><div class="note">all recommended, non-High complexity</div></div>
   <div class="card"><div class="num">6</div><div class="label">Blood libraries</div><div class="note">hashers · text · unicode · codecs · formats · math</div></div>
-  <div class="card"><div class="num">72</div><div class="label">Blood files</div><div class="note">19,225 lines total</div></div>
+  <div class="card"><div class="num">72</div><div class="label">Blood files</div><div class="note">19,223 lines total</div></div>
   <div class="card"><div class="num">117</div><div class="label">tests passing</div><div class="note">forced run, no verdict cache</div></div>
   <div class="card"><div class="num">6 / 6</div><div class="label">libraries at or under 1.10x</div><div class="note">max speed 1.077x · max RSS 0.999x vs Rust</div></div>
   <div class="card"><div class="num">0</div><div class="label">High-complexity ports</div><div class="note">11 High entries excluded</div></div>
@@ -73,24 +73,24 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 
 <h2>What was done</h2>
 <p>Started from the earlier crates.io top-1,000 candidate report (59 candidates: 48 Recommended, 11 Stretch). This task asked for every recommended crate except High-complexity ones, combined into generic libraries, with the <code>blxl</code> port as the Blood style reference. That leaves exactly <b>46</b> source crates (all Low and Medium Recommended entries).</p>
-<p>The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree on branch <code>hermes-subagent/&lt;library&gt;</code>. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into <code>trunk</code> at the repository root, added <code>workspace.blood</code>, <code>README.md</code>, <code>NOTICE.md</code> and <code>LICENSES/</code>, then ran the workspace gates.</p>
+<p>The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into <code>trunk</code> at the repository root, added <code>workspace.blood</code>, <code>README.md</code>, <code>NOTICE.md</code> and <code>LICENSES/</code>, then ran the workspace gates.</p>
 <p><b>Optimization phase:</b> a second round of one subagent per library benchmarked each package against the original Rust crates, using identical deterministic workloads and checksums, then optimized real hotspots. All 6 libraries now pass with final Blood/Rust wall-time ratios from <b>0.116x to 1.077x</b> and peak-RSS ratios from <b>0.983x to 0.999x</b> (target was at most 1.10x for both), measured with Blood 0.0.25.</p>
 <p><b>No websites were used for porting or benchmarking.</b> The Rust sources came from local crate source tarballs; the Blood style reference was the <code>blxl</code> Blood port and the Blood 0.0.25 toolchain.</p>
 
 <h2>Library grouping</h2>
 <table>
-<thead><tr><th>Library</th><th>Crates</th><th>Why grouped</th><th>Files</th><th>Lines</th><th>Tests</th><th>Branch tip</th></tr></thead>
+<thead><tr><th>Library</th><th>Crates</th><th>Why grouped</th><th>Files</th><th>Lines</th><th>Tests</th><th>Commit</th></tr></thead>
 <tbody>
 <tr>
 <td><code>hashers</code></td><td>7</td><td>All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.</td><td>10</td><td>1,150</td><td>13</td><td><code class="commit">6f1b305</code></td>
 </tr><tr>
 <td><code>text</code></td><td>10</td><td>String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.</td><td>13</td><td>3,347</td><td>22</td><td><code class="commit">0b296e5</code></td>
 </tr><tr>
-<td><code>unicode</code></td><td>8</td><td>Unicode property tables and text algorithms that share the same code-point lookup style and table generators.</td><td>16</td><td>6,547</td><td>21</td><td><code class="commit">3ff4f91</code></td>
+<td><code>unicode</code></td><td>8</td><td>Unicode property tables and text algorithms that share the same code-point lookup style and table generators.</td><td>16</td><td>6,546</td><td>21</td><td><code class="commit">3ff4f91</code></td>
 </tr><tr>
 <td><code>codecs</code></td><td>10</td><td>Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.</td><td>14</td><td>2,487</td><td>25</td><td><code class="commit">f3deca8</code></td>
 </tr><tr>
-<td><code>formats</code></td><td>7</td><td>Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.</td><td>11</td><td>4,053</td><td>22</td><td><code class="commit">15d3c0c</code></td>
+<td><code>formats</code></td><td>7</td><td>Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.</td><td>11</td><td>4,052</td><td>22</td><td><code class="commit">15d3c0c</code></td>
 </tr><tr>
 <td><code>math</code></td><td>4</td><td>Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.</td><td>8</td><td>1,641</td><td>14</td><td><code class="commit">7e727b6</code></td>
 </tr></tbody></table>
@@ -121,7 +121,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 
 <h2>Per-library details</h2>
 <h3 id="lib-hashers" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">hashers</h3>
-<div class="lib-meta"><span><b>Files:</b> 10</span><span><b>Lines:</b> 1,150</span><span><b>Tests:</b> 13</span><span><b>Subagent branch:</b> <code>hermes-subagent/hashers</code> @ <code class="commit">6f1b305</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 10</span><span><b>Lines:</b> 1,150</span><span><b>Tests:</b> 13</span><span><b>Commit:</b> <code class="commit">6f1b305</code></span></div>
 <p class="notes">All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.</p>
 <article class="crate">
 <div class="crate-head">
@@ -265,7 +265,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </div>
 </article><details><summary>13 tests in hashers</summary><ul><li>seahash empty and multi-byte vectors</li><li>seahash seeded vectors</li><li>seahash 32-byte block boundaries</li><li>xxh32 vectors</li><li>xxh64 vectors</li><li>xxh3_64 vectors</li><li>foldhash empty and multi-byte vectors</li><li>foldhash long input vectors</li><li>ahash empty and multi-byte vectors</li><li>ahash block-boundary vectors</li><li>fxhash empty and multi-byte vectors</li><li>rustc_hash empty and multi-byte vectors</li><li>rustc_hash long input vectors</li></ul></details>
 <h3 id="lib-text" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">text</h3>
-<div class="lib-meta"><span><b>Files:</b> 13</span><span><b>Lines:</b> 3,347</span><span><b>Tests:</b> 22</span><span><b>Subagent branch:</b> <code>hermes-subagent/text</code> @ <code class="commit">0b296e5</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 13</span><span><b>Lines:</b> 3,347</span><span><b>Tests:</b> 22</span><span><b>Commit:</b> <code class="commit">0b296e5</code></span></div>
 <p class="notes">String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.</p>
 <article class="crate">
 <div class="crate-head">
@@ -469,7 +469,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </div>
 </article><details><summary>22 tests in text</summary><ul><li>case: heck word boundaries and all cases</li><li>case: heck upstream vectors</li><li>pluralize: Inflector rule vectors</li><li>singularize: Inflector rule vectors</li><li>strsim: hamming and levenshtein upstream vectors</li><li>strsim: osa and damerau upstream vectors</li><li>strsim: jaro and jaro-winkler upstream vectors</li><li>strsim: sorensen-dice upstream vectors</li><li>shlex: upstream split vectors</li><li>shlex: errors and byte splitting</li><li>mime: constants and accessors</li><li>mime: parsing and parameters</li><li>mime: rejects empty and invalid tokens</li><li>email: upstream valid examples</li><li>email: upstream invalid examples and error kinds</li><li>email: parse wraps the original text</li><li>textwrap: upstream wrap vectors</li><li>textwrap: fill, indent and dedent</li><li>unindent: upstream behaviour</li><li>comfy_table: simple table matches comfy-table ASCII_FULL</li><li>comfy_table: missing columns and single column</li><li>comfy_table: multi-line cells and max width wrapping</li></ul></details>
 <h3 id="lib-unicode" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">unicode</h3>
-<div class="lib-meta"><span><b>Files:</b> 16</span><span><b>Lines:</b> 6,547</span><span><b>Tests:</b> 21</span><span><b>Subagent branch:</b> <code>hermes-subagent/unicode</code> @ <code class="commit">3ff4f91</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 16</span><span><b>Lines:</b> 6,546</span><span><b>Tests:</b> 21</span><span><b>Commit:</b> <code class="commit">3ff4f91</code></span></div>
 <p class="notes">Unicode property tables and text algorithms that share the same code-point lookup style and table generators.</p>
 <article class="crate">
 <div class="crate-head">
@@ -633,7 +633,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </div>
 </article><details><summary>21 tests in unicode</summary><ul><li>XID basics</li><li>XID_Start matches unicode-xid upstream vectors</li><li>XID_Continue matches unicode-xid upstream vectors</li><li>XID distinguishes start from continue for marks and symbols</li><li>General_Category groups</li><li>Category convenience predicates</li><li>Emoji property</li><li>unicode_categories upstream vectors</li><li>Bidi class lookups</li><li>reorder_line keeps pure LTR unchanged</li><li>reorder_line reorders RTL runs</li><li>reorder_line handles embedding and isolate controls</li><li>Line break classes</li><li>Line break opportunities</li><li>Word boundaries</li><li>Word boundaries for emoji sequences</li><li>Sentence boundaries</li><li>stringprep B.1 mapping removes soft hyphen and other ignorables</li><li>stringprep prohibited output checks</li><li>stringprep bidirectional check</li><li>stringprep A.1 unassigned code points</li></ul></details>
 <h3 id="lib-codecs" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">codecs</h3>
-<div class="lib-meta"><span><b>Files:</b> 14</span><span><b>Lines:</b> 2,487</span><span><b>Tests:</b> 25</span><span><b>Subagent branch:</b> <code>hermes-subagent/codecs</code> @ <code class="commit">f3deca8</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 14</span><span><b>Lines:</b> 2,487</span><span><b>Tests:</b> 25</span><span><b>Commit:</b> <code class="commit">f3deca8</code></span></div>
 <p class="notes">Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.</p>
 <article class="crate">
 <div class="crate-head">
@@ -837,7 +837,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </div>
 </article><details><summary>25 tests in codecs</summary><ul><li>cobs upstream encode pairs</li><li>cobs upstream decode and round-trip with zeros</li><li>cobs 254-byte maximal run and sentinel decode</li><li>cobs invalid frame fails</li><li>lzw upstream exact bytes</li><li>lzw decode exact upstream streams and round-trips</li><li>lzw code-width growth and 4096-entry dictionary reset match weezl</li><li>lzw invalid code fails</li><li>cesu8 encodes BMP unchanged and supplementary chars as surrogate pairs</li><li>cesu8 decodes upstream vectors and round-trips</li><li>cesu8 malformed input fails</li><li>half special values and flags</li><li>half to_f32 exact values, subnormals and flags</li><li>half nearest-even rounding ties</li><li>bfloat16 conversion, truncation, rounding and flags</li><li>salsa20 upstream 256-bit key vectors</li><li>salsa20 upstream 256-byte long vector and counter increments</li><li>salsa20 128-bit key vector and XSalsa20 vectors</li><li>salsa20 invalid key and nonce lengths fail</li><li>aes FIPS-197 AES-128/192/256 encrypt and decrypt vectors</li><li>aes invalid key length fails</li><li>cbc NIST SP 800-38A F.2.1 AES-CBC vector</li><li>ctr NIST SP 800-38A F.5.1 AES-CTR vector and big-endian counter</li><li>pkcs7 pad and unpad round-trips</li><li>pkcs7 rejects bad padding and block sizes</li></ul></details>
 <h3 id="lib-formats" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">formats</h3>
-<div class="lib-meta"><span><b>Files:</b> 11</span><span><b>Lines:</b> 4,053</span><span><b>Tests:</b> 22</span><span><b>Subagent branch:</b> <code>hermes-subagent/formats</code> @ <code class="commit">15d3c0c</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 11</span><span><b>Lines:</b> 4,052</span><span><b>Tests:</b> 22</span><span><b>Commit:</b> <code class="commit">15d3c0c</code></span></div>
 <p class="notes">Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.</p>
 <article class="crate">
 <div class="crate-head">
@@ -981,7 +981,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </div>
 </article><details><summary>22 tests in formats</summary><ul><li>ini parses sections, separators, quotes, comments and default section</li><li>ini parses multiline quoted values and CRLF endings</li><li>ini set and to_str preserve order and match rust-ini write_to</li><li>jsonptr parses and encodes tokens with RFC 6901 escapes</li><li>jsonptr rejects invalid pointers and escapes like jsonptr</li><li>jsonptr resolves the RFC 6901 example document</li><li>json_patch applies RFC 6902 examples</li><li>json_patch reports missing paths, failed tests and malformed ops</li><li>json_patch merge_patch matches the RFC 7396 / json-patch README example</li><li>plist parses XML dict with every supported scalar and nested collections</li><li>plist to_xml emits the Apple plist prologue, escaping and indent</li><li>plist XML accepts CDATA and rejects malformed input</li><li>plist parses a bplist00 binary fixture and rejects bad magic</li><li>fax G4 encodes and decodes a known all-white vector</li><li>fax G4 round-trips a 16x4 pattern</li><li>zopfli compresses empty input into a valid zlib stream</li><li>zopfli round-trips hello, repeated text and random-ish bytes</li><li>zopfli selects dynamic Huffman and beats the baseline on varied text</li><li>multipart parses a field and a file part from multer&#x27;s integration test</li><li>multipart supports preamble, transport padding, empty closing boundary and errors</li><li>fax G4 round-trips mixed run lengths including makeup codes</li><li>bench workload checksum matches the Rust reference</li></ul></details>
 <h3 id="lib-math" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">math</h3>
-<div class="lib-meta"><span><b>Files:</b> 8</span><span><b>Lines:</b> 1,641</span><span><b>Tests:</b> 14</span><span><b>Subagent branch:</b> <code>hermes-subagent/math</code> @ <code class="commit">7e727b6</code></span></div>
+<div class="lib-meta"><span><b>Files:</b> 8</span><span><b>Lines:</b> 1,641</span><span><b>Tests:</b> 14</span><span><b>Commit:</b> <code class="commit">7e727b6</code></span></div>
 <p class="notes">Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.</p>
 <article class="crate">
 <div class="crate-head">

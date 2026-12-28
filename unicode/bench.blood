@@ -11,8 +11,7 @@
 ///
 /// Inputs are a fixed list of representative code points and a fixed list of mixed
 /// LTR/RTL/emoji/CJK strings. All outputs are folded into an FNV-1a 64-bit checksum.
-/// The matching Rust reference harness is at
-/// /home/kyza/Documents/blood-ports-bench/rust/unicode.
+/// The matching Rust reference harness runs the same workload.
 namespace unicode
 
 priv const BENCH_FNV_OFFSET: u64 = 14695981039346656037u64

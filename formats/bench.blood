@@ -2,10 +2,9 @@
 ///
 /// One workload exercises every ported crate (plist, rust-ini, jsonptr,
 /// json-patch, fax, zopfli, multer) with fixed representative inputs and
-/// returns a rolling FNV-1a-style checksum over every output. The Rust
-/// reference harness in /home/kyza/Documents/blood-ports-bench/rust/formats
-/// runs the same sequence with the original crates and produces the same
-/// checksum.
+/// returns a rolling FNV-1a-style checksum over every output. The matching Rust
+/// reference harness runs the same sequence with the original crates and produces
+/// the same checksum.
 namespace formats
 
 priv const CHECK_INIT: u64 = 14695981039346656037u64

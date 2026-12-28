@@ -20,7 +20,7 @@ Every library is pure Blood (`caps: []`, no FFI, no dependencies beyond `std`) a
 ## Summary
 
 - **46** source crates ported into **6** generic Blood libraries
-- **72** Blood files, **19,225** lines, **117** tests
+- **72** Blood files, **19,223** lines, **117** tests
 - **6 / 6** libraries within 1.10x of the Rust originals in both speed and peak RSS (max speed ratio **1.077x**, max RSS ratio **0.999x**)
 - All Blood/Rust benchmark checksums match
 - **0** High-complexity ports; **46** source crates, all permissively licensed (no GPL)
@@ -30,7 +30,7 @@ Every library is pure Blood (`caps: []`, no FFI, no dependencies beyond `std`) a
 
 Started from the earlier crates.io top-1,000 candidate report (59 candidates: 48 Recommended, 11 Stretch). This task asked for every recommended crate except High-complexity ones, combined into generic libraries, with the `blxl` Blood port as the Blood style reference. That leaves exactly **46** source crates (all Low and Medium Recommended entries).
 
-The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree on branch `hermes-subagent/<library>`. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into `trunk` at the repository root, added `workspace.blood`, `README.md`, `NOTICE.md` and `LICENSES/`, then ran the workspace gates.
+The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into `trunk` at the repository root, added `workspace.blood`, `README.md`, `NOTICE.md` and `LICENSES/`, then ran the workspace gates.
 
 **Optimization phase:** a second round of one subagent per library benchmarked each package against the original Rust crates, using identical deterministic workloads and checksums, then optimized real hotspots. All 6 libraries now pass with final Blood/Rust wall-time ratios from **0.116x to 1.077x** and peak-RSS ratios from **0.983x to 0.999x** (target was at most 1.10x for both), measured with Blood 0.0.25.
 
@@ -38,13 +38,13 @@ The crates were grouped into six libraries by domain. Each library was assigned 
 
 ## Library grouping
 
-| Library | Crates | Why grouped | Files | Lines | Tests | Branch tip |
+| Library | Crates | Why grouped | Files | Lines | Tests | Commit |
 |---|---:|---|---:|---:|---:|---|
 | `hashers` | 7 | All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent. | 10 | 1,150 | 13 | `6f1b305` |
 | `text` | 10 | String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables. | 13 | 3,347 | 22 | `0b296e5` |
-| `unicode` | 8 | Unicode property tables and text algorithms that share the same code-point lookup style and table generators. | 16 | 6,547 | 21 | `3ff4f91` |
+| `unicode` | 8 | Unicode property tables and text algorithms that share the same code-point lookup style and table generators. | 16 | 6,546 | 21 | `3ff4f91` |
 | `codecs` | 10 | Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type. | 14 | 2,487 | 25 | `f3deca8` |
-| `formats` | 7 | Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing. | 11 | 4,053 | 22 | `15d3c0c` |
+| `formats` | 7 | Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing. | 11 | 4,052 | 22 | `15d3c0c` |
 | `math` | 4 | Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions. | 8 | 1,641 | 14 | `7e727b6` |
 
 ## Optimization results
@@ -74,7 +74,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 ### `hashers`
 
 - **Files:** 10 · **Lines:** 1,150 · **Tests:** 13
-- **Subagent branch:** `hermes-subagent/hashers` @ `6f1b305`
+- **Commit:** `6f1b305`
 - **Why grouped:** All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.
 
 #### seahash v4.1.0 (MIT, crates.io #726)
@@ -140,7 +140,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 ### `text`
 
 - **Files:** 13 · **Lines:** 3,347 · **Tests:** 22
-- **Subagent branch:** `hermes-subagent/text` @ `0b296e5`
+- **Commit:** `0b296e5`
 - **Why grouped:** String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.
 
 #### heck v0.5.0 (MIT OR Apache-2.0, crates.io #26)
@@ -232,8 +232,8 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `unicode`
 
-- **Files:** 16 · **Lines:** 6,547 · **Tests:** 21
-- **Subagent branch:** `hermes-subagent/unicode` @ `3ff4f91`
+- **Files:** 16 · **Lines:** 6,546 · **Tests:** 21
+- **Commit:** `3ff4f91`
 - **Why grouped:** Unicode property tables and text algorithms that share the same code-point lookup style and table generators.
 
 #### unicode-ident v1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0, crates.io #18)
@@ -313,7 +313,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 ### `codecs`
 
 - **Files:** 14 · **Lines:** 2,487 · **Tests:** 25
-- **Subagent branch:** `hermes-subagent/codecs` @ `f3deca8`
+- **Commit:** `f3deca8`
 - **Why grouped:** Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.
 
 #### cobs v0.5.1 (MIT OR Apache-2.0, crates.io #923)
@@ -408,8 +408,8 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `formats`
 
-- **Files:** 11 · **Lines:** 4,053 · **Tests:** 22
-- **Subagent branch:** `hermes-subagent/formats` @ `15d3c0c`
+- **Files:** 11 · **Lines:** 4,052 · **Tests:** 22
+- **Commit:** `15d3c0c`
 - **Why grouped:** Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.
 
 #### plist v1.11.0 (MIT, crates.io #924)
@@ -484,7 +484,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 ### `math`
 
 - **Files:** 8 · **Lines:** 1,641 · **Tests:** 14
-- **Subagent branch:** `hermes-subagent/math` @ `7e727b6`
+- **Commit:** `7e727b6`
 - **Why grouped:** Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.
 
 #### num-complex v0.4.6 (MIT OR Apache-2.0, crates.io #315)
