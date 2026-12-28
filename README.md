@@ -1,81 +1,42 @@
 # blood-ports
 
-Small, dependency-free Blood ports of pure-logic crates from the crates.io top 1,000.
-
 **Full report (Catppuccin Mocha, GitHub Pages): https://kyza.github.io/blood-ports/**
 
-Six generic libraries, 46 source crates, one subagent per library:
+46 pure-logic crates from the crates.io top 1,000, grouped into six dependency-free Blood libraries. Pinned to **Blood 0.0.25** in `workspace.blood`.
 
-| Library | Source crates |
-|---|---|
-| `hashers` | seahash, twox-hash, xxhash-rust, foldhash, ahash, fxhash, rustc-hash |
-| `text` | heck, convert_case, Inflector, strsim, shlex, mime, email_address, textwrap, unindent, comfy-table |
-| `unicode` | unicode-ident, unicode-xid, unicode-properties, unicode_categories, unicode-bidi, unicode-linebreak, unicode-segmentation, stringprep |
-| `codecs` | cobs, weezl, cesu8, simd_cesu8, half, salsa20, aes, cbc, ctr, block-padding |
-| `formats` | plist, rust-ini, jsonptr, json-patch, fax, zopfli, multer |
-| `math` | num-complex, smawk, sketches-ddsketch, rand_distr |
-
-Every library is pure Blood (`caps: []`, no FFI, no dependencies beyond `std`) and is pinned to **Blood 0.0.25** in `workspace.blood`. Source files are credited in each module header; see `NOTICE.md` for versions, licences and upstream repositories, and `LICENSES/` for the licence texts.
+Every library is pure Blood: `caps: []`, no FFI, no dependencies beyond `std`. Source files are credited in each module header; see `NOTICE.md` for versions, licences and upstream repositories, and `LICENSES/` for the licence texts.
 
 ## Summary
 
-- **46** source crates ported into **6** generic Blood libraries
-- **72** Blood files, **19,223** lines, **117** tests
-- **6 / 6** libraries within 1.10x of the Rust originals in both speed and peak RSS (max speed ratio **1.077x**, max RSS ratio **0.999x**)
-- All Blood/Rust benchmark checksums match
-- **0** High-complexity ports; **46** source crates, all permissively licensed (no GPL)
+- **46** source crates in **6** generic libraries: `hashers`, `text`, `unicode`, `codecs`, `formats`, `math`
+- **117** tests pass; **19,223** Blood lines across **72** files
+- **6 / 6** libraries within 1.10x of the Rust originals in both speed and peak RSS (max speed **1.077x**, max RSS **0.999x**); all benchmark checksums match
+- All 46 upstream crates are permissively licensed (no GPL)
 - Repository: https://github.com/Kyza/blood-ports
+- GitHub Pages: https://kyza.github.io/blood-ports/
 
-## What was done
+## Benchmarks vs Rust originals
 
-Started from the earlier crates.io top-1,000 candidate report (59 candidates: 48 Recommended, 11 Stretch). This task asked for every recommended crate except High-complexity ones, combined into generic libraries, with the `blxl` Blood port as the Blood style reference. That leaves exactly **46** source crates (all Low and Medium Recommended entries).
+Blood 0.0.25 release builds vs the original Rust crates. Identical deterministic workloads, 15 runs each, release builds with integer overflow checks, matching checksums. Measured on Intel(R) Core(TM) Ultra 9 290HX Plus (x86_64, 24 logical CPUs).
 
-The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into `trunk` at the repository root, added `workspace.blood`, `README.md`, `NOTICE.md` and `LICENSES/`, then ran the workspace gates.
+| Library | Crates | Iters | Rust ms | Blood ms | Blood/Rust wall | Blood/Rust p95 | RSS Blood/Rust KiB | RSS ratio | Checksum |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `hashers` | 7 | 5000 | 446.24 | 480.54 | 1.077x | 1.080x | 18708 / 18960 | 0.987x | `302533304675408304` (MATCH) |
+| `text` | 10 | 10000 | 717.87 | 589.83 | 0.822x | 0.822x | 18772 / 19024 | 0.987x | `1457166560737650725` (MATCH) |
+| `unicode` | 8 | 20000 | 752.67 | 480.27 | 0.638x | 0.660x | 18708 / 19024 | 0.983x | `14253378472646856645` (MATCH) |
+| `codecs` | 10 | 20000 | 222.00 | 231.00 | 1.041x | 1.036x | 18920 / 18940 | 0.999x | `3219912529457365413` (MATCH) |
+| `formats` | 7 | 180 | 1900.45 | 220.26 | 0.116x | 0.115x | 18772 / 18976 | 0.989x | `961001650321095717` (MATCH) |
+| `math` | 4 | 10000 | 814.16 | 658.75 | 0.809x | 0.821x | 18772 / 19024 | 0.987x | `2793557640276106334` (MATCH) |
 
-**Optimization phase:** a second round of one subagent per library benchmarked each package against the original Rust crates, using identical deterministic workloads and checksums, then optimized real hotspots. All 6 libraries now pass with final Blood/Rust wall-time ratios from **0.116x to 1.077x** and peak-RSS ratios from **0.983x to 0.999x** (target was at most 1.10x for both), measured with Blood 0.0.25.
+Every library stays within 1.10x of Rust in both wall time and peak RSS, with Blood faster on 4 of 6 libraries. All Blood/Rust checksum pairs match.
 
-**No websites were used for porting or benchmarking.** The Rust sources came from local crate source tarballs; the Blood style reference was the `blxl` Blood port and the Blood 0.0.25 toolchain.
+## What's inside
 
-## Library grouping
-
-| Library | Crates | Why grouped | Files | Lines | Tests | Commit |
-|---|---:|---|---:|---:|---:|---|
-| `hashers` | 7 | All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent. | 10 | 1,150 | 13 | `6f1b305` |
-| `text` | 10 | String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables. | 13 | 3,347 | 22 | `0b296e5` |
-| `unicode` | 8 | Unicode property tables and text algorithms that share the same code-point lookup style and table generators. | 16 | 6,546 | 21 | `3ff4f91` |
-| `codecs` | 10 | Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type. | 14 | 2,487 | 25 | `f3deca8` |
-| `formats` | 7 | Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing. | 11 | 4,052 | 22 | `15d3c0c` |
-| `math` | 4 | Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions. | 8 | 1,641 | 14 | `7e727b6` |
-
-## Optimization results
-
-Measured with `measure.py --runs 15`, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Benchmarked on an Intel(R) Core(TM) Ultra 9 290HX Plus (x86_64, 24 logical CPUs). Every Blood run is at most 1.077x Rust wall time and 0.999x Rust peak RSS.
-
-| Library | Iters | Blood before ms | Blood after ms | Speedup | Rust ms | Blood/Rust wall | Blood/Rust p95 | RSS Blood/Rust KiB | RSS ratio | Checksum |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `hashers` | 5000 | 1099.42 | 480.54 | 2.288x | 446.24 | 1.077x | 1.080x | 18708 / 18960 | 0.987x | `302533304675408304` (MATCH) |
-| `text` | 10000 | 683.38 | 589.83 | 1.159x | 717.87 | 0.822x | 0.822x | 18772 / 19024 | 0.987x | `1457166560737650725` (MATCH) |
-| `unicode` | 20000 | 760.18 | 480.27 | 1.583x | 752.67 | 0.638x | 0.660x | 18708 / 19024 | 0.983x | `14253378472646856645` (MATCH) |
-| `codecs` | 20000 | 461.86 | 231.00 | 1.999x | 222.00 | 1.041x | 1.036x | 18920 / 18940 | 0.999x | `3219912529457365413` (MATCH) |
-| `formats` | 180 | 764.02 | 220.26 | 3.469x | 1900.45 | 0.116x | 0.115x | 18772 / 18976 | 0.989x | `961001650321095717` (MATCH) |
-| `math` | 10000 | 1288.83 | 658.75 | 1.956x | 814.16 | 0.809x | 0.821x | 18772 / 19024 | 0.987x | `2793557640276106334` (MATCH) |
-
-### What was optimized
-
-- **hashers:** Widening multiply via std.u64.wrapping_mul + mul_hi; @inline small helpers; seahash 32-byte four-lane block loop with direct LE loads and @inline(never) diffuse; foldhash @inline(never) long path + 96-byte chunk guard; xxhash 64-byte stripe guards and @inline. Added seahash block-boundary tests.
-- **text:** Case conversion writes word spans directly (no Vec<str> of words); strsim buffers and char vectors preallocate; jaro_winkler prefix decoded in place; textwrap word pipeline merged and preallocated; comfy_table BorderStyle params and preallocation; shlex preallocation. Profile: allocations -30.1%, allocated bytes -47.0%.
-- **unicode:** Single-pass char_data with char_indices and pre-sized vectors; pure-LTR fast path in reorder_line; pre-sized reorder/segmentation/linebreak buffers; std.text.Builder with capacity; @inline on trie lookup; stringprep map fast path. Profile: allocations 1.62M -> 492.0K, bytes 151.4 -> 78.6 MiB.
-- **codecs:** AES swapped byte rounds for FIPS-197 Te0..Te3/Td0..Td3 T-tables (8 KiB) and an inverse round-key schedule; LZW encoder uses a fixed 8192-slot open-addressing table, decoder uses a 3-byte LSB reader, allocation-free code reversal and pre-sized output. Profile: instructions 10.126B -> 4.800B, heap allocs 9.60M -> 0.82M, heap bytes 1.412 GB -> 159.5 MB.
-- **formats:** Zopfli optimal-parse inner loop now uses a 259-entry length-symbol table and O(1) distance symbol instead of linear scans; fax helpers are @inline with preallocated/reused row buffers and length-grouped run-code tables; plist has an entity-free text fast path and @inline on whitespace/token helpers. Zopfli was ~85% of the baseline workload.
-- **math:** DDSketch BinStore.add_count uses binary search with append/matching-key fast paths; rand_distr normal/exponential/gamma use the upstream ZIGNOR ziggurat tables (math/ziggurat.blood) and Open01-first draw order. Part probes: ddsketch 25 ms -> 15 ms, distributions 188 ms -> 112 ms.
-
-## Per-library details
+High-complexity candidates were excluded: 11 entries, including `unicode-normalization` and `hdrhistogram`.
 
 ### `hashers`
 
-- **Files:** 10 · **Lines:** 1,150 · **Tests:** 13
-- **Commit:** `6f1b305`
-- **Why grouped:** All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.
+- **Crates:** 7 · **Files:** 10 · **Lines:** 1,150 · **Tests:** 13 · **vs Rust:** 1.077x speed · 0.987x RSS
 
 #### seahash v4.1.0 (MIT, crates.io #726)
 
@@ -139,9 +100,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `text`
 
-- **Files:** 13 · **Lines:** 3,347 · **Tests:** 22
-- **Commit:** `0b296e5`
-- **Why grouped:** String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.
+- **Crates:** 10 · **Files:** 13 · **Lines:** 3,347 · **Tests:** 22 · **vs Rust:** 0.822x speed · 0.987x RSS
 
 #### heck v0.5.0 (MIT OR Apache-2.0, crates.io #26)
 
@@ -232,9 +191,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `unicode`
 
-- **Files:** 16 · **Lines:** 6,546 · **Tests:** 21
-- **Commit:** `3ff4f91`
-- **Why grouped:** Unicode property tables and text algorithms that share the same code-point lookup style and table generators.
+- **Crates:** 8 · **Files:** 16 · **Lines:** 6,546 · **Tests:** 21 · **vs Rust:** 0.638x speed · 0.983x RSS
 
 #### unicode-ident v1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0, crates.io #18)
 
@@ -312,9 +269,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `codecs`
 
-- **Files:** 14 · **Lines:** 2,487 · **Tests:** 25
-- **Commit:** `f3deca8`
-- **Why grouped:** Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.
+- **Crates:** 10 · **Files:** 14 · **Lines:** 2,487 · **Tests:** 25 · **vs Rust:** 1.041x speed · 0.999x RSS
 
 #### cobs v0.5.1 (MIT OR Apache-2.0, crates.io #923)
 
@@ -408,9 +363,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `formats`
 
-- **Files:** 11 · **Lines:** 4,052 · **Tests:** 22
-- **Commit:** `15d3c0c`
-- **Why grouped:** Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.
+- **Crates:** 7 · **Files:** 11 · **Lines:** 4,052 · **Tests:** 22 · **vs Rust:** 0.116x speed · 0.989x RSS
 
 #### plist v1.11.0 (MIT, crates.io #924)
 
@@ -483,9 +436,7 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 ### `math`
 
-- **Files:** 8 · **Lines:** 1,641 · **Tests:** 14
-- **Commit:** `7e727b6`
-- **Why grouped:** Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.
+- **Crates:** 4 · **Files:** 8 · **Lines:** 1,641 · **Tests:** 14 · **vs Rust:** 0.809x speed · 0.987x RSS
 
 #### num-complex v0.4.6 (MIT OR Apache-2.0, crates.io #315)
 
@@ -530,101 +481,32 @@ Measured with `measure.py --runs 15`, comparing identical deterministic workload
 
 </details>
 
-## Verification gates
-
-Run at the repository root with Blood 0.0.25 after all six branches were merged. Exact output captured:
+## Verification
 
 ```text
 $ blood --version
 blood 0.0.25 (store vintage #e480e909)
-exit=0
-
 $ blood check
 ok: check
-exit=0
-
 $ BLOOD_NO_VERDICT_CACHE=1 blood test
 ok listed=0 picked=117 executed=117 passed=117 failed=0 skipped=0 refused=0
-exit=0
-
-$ blood bench --samples 5 --warmup-ms 30 --min-ms 30
-name               median ns/iter  p95 ns/iter  peak RSS
---------------------------------------------------------
-codecs.bench_all            11300        11479   2.9 MiB
-formats.bench_all         1157739      1189858   3.4 MiB
-hashers.bench_all          113323       117869   2.7 MiB
-math.bench_all              56137        58218   3.0 MiB
-text.bench_all              50649        51663   2.7 MiB
-unicode.bench_all           23824        23948   2.9 MiB
-bench: 6 benchmarks (-O3)
-exit=0
-
-$ blood lint
-formats/zopfli.blood:784:55: advice lint[needless_clone] (formats.compress): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/zopfli.blood:788:34: advice lint[needless_clone] (formats.compress): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/json-patch.blood:408:43: advice lint[needless_clone] (formats.merge_patch): copy of `str` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:174:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:175:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:176:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:177:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:178:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:179:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:180:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:181:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:182:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:183:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:184:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:186:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:187:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:188:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:189:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/formats_tests.blood:190:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-formats/fax.blood:46:1: advice lint[unmarked_copy] (formats.FaxBitReader): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.FaxBitReader` under `"affine"` in `blood-lint.json`
-formats/multipart.blood:39:1: advice lint[unmarked_copy] (formats.BoundaryTail): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.BoundaryTail` under `"affine"` in `blood-lint.json`
-formats/multipart.blood:27:9: advice lint[manual_for_else] (formats.find_bytes): manual search loop sets `ok` and breaks; use `for ... else` | fix: write `let ok = for ... { ... break false } else { true }`
-formats/zopfli.blood:21:1: advice lint[unmarked_copy] (formats.Lz77Token): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.Lz77Token` under `"affine"` in `blood-lint.json`
-formats/zopfli.blood:26:1: advice lint[unmarked_copy] (formats.Match): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.Match` under `"affine"` in `blood-lint.json`
-formats/zopfli.blood:718:44: advice lint[needless_clone] (formats.encode_dynamic): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
-exit=0
 ```
 
-## Excluded entries
-
-**High-complexity candidates not ported (11 total; 2 were Recommended):**
-
-| Crate | Version | Priority | Complexity | Reason |
-|---|---|---|---|---|
-| `unicode-normalization` | 0.1.26 | Recommended | High | 24,698 Rust LOC, 13 files, 13 tests; Unicode normalization is data-heavy and has tricky composition/streaming edge cases. |
-| `curve25519-dalek` | 5.1.0 | Stretch | High | 36,899 Rust LOC, 61 files, 209 tests; large backend/macro architecture and security-critical constant-time code. |
-| `rsa` | 0.10.0 | Stretch | High | 12,616 Rust LOC, 49 files, 128 tests; security-critical and dependency-heavy. |
-| `borsh` | 1.9.0 | Stretch | High | 17,897 Rust LOC, 108 files, 335 tests; codebase is dominated by macros and integrations. |
-| `p256` | 0.14.0 | Stretch | High | 4,181 Rust LOC, 25 files, 51 tests; cryptographic field arithmetic, constant-time and side-channel concerns. |
-| `rcgen` | 0.14.12 | Stretch | High | 5,850 Rust LOC, 14 files, 41 tests; depends on multiple crypto backends and ASN.1 encoding. |
-| `ttf-parser` | 0.25.1 | Stretch | High | 27,374 Rust LOC, 81 files, 142 tests; many font tables and malformed-input edge cases. |
-| `ndarray` | 0.17.2 | Stretch | High | 31,187 Rust LOC, 95 files, 86 tests; huge generic API and many shape/stride edge cases. |
-| `p384` | 0.14.0 | Stretch | High | 2,377 Rust LOC, 15 files, 17 tests; same crypto/constant-time risks as P-256. |
-| `hdrhistogram` | 7.6.0 | Recommended | High | 12,014 Rust LOC, 40 files, 283 tests; large API, many bucketing/rounding edge cases, and a serialization format. |
-| `cpp_demangle` | 0.6.0 | Stretch | High | 14,049 Rust LOC, 10 files, 59 tests; large grammar and ABI-specific name mangling. |
-
-**Other Stretch entries not ported (non-High):** `flatbuffers` (Medium), `postcard` (Medium).
+`blood bench` runs all 6 library benchmarks. `blood lint` exits 0 (advice-only findings in `formats`/`math`).
 
 ## Licensing
 
-All 46 source crates use permissive licences: MIT, Apache-2.0, BSD-2-Clause (Inflector), BSL-1.0 (xxhash-rust), Zlib (foldhash), and Unicode-3.0 (Unicode data in unicode-ident and unicode-properties). **No GPL/copyleft crate is included.** `NOTICE.md` lists the version, licence, licence text, authors and upstream repository for every crate; `LICENSES/` contains the licence texts; every Blood source file names its upstream crate, version, licence and source files.
+All 46 upstream crates use permissive licences: MIT, Apache-2.0, BSD-2-Clause (Inflector), BSL-1.0 (xxhash-rust), Zlib (foldhash), and Unicode-3.0 (Unicode data in unicode-ident and unicode-properties). **No GPL/copyleft crate is included.** `NOTICE.md` lists versions, licences, authors and repositories; `LICENSES/` contains the licence texts; every Blood source file names its upstream crate, version, licence and source files.
 
 ## Repository
 
-`https://github.com/Kyza/blood-ports` — public, default branch `trunk`. The Catppuccin Mocha HTML report is published as a GitHub Pages site at `https://kyza.github.io/blood-ports/`. Repository topics: `blood`, `blood-lang`, `crates-io`, `ports`, `library`.
+`https://github.com/Kyza/blood-ports` — public, default branch `trunk`. GitHub Pages: `https://kyza.github.io/blood-ports/`. Topics: `blood`, `blood-lang`, `crates-io`, `ports`, `library`.
 
 ## Notes and limits
 
-- Ports are intentionally small one-shot APIs, not full Rust API parity. Rust traits, iterator adapters, SIMD, hardware-specific paths, async/streaming and optional integrations were dropped; each crate's notes above state what was simplified.
-- Optimization results are from deterministic in-process workloads comparing the Blood port with the original Rust crates compiled in release mode (15 runs each). Raw benchmark inputs, runners, commands and JSON results were kept in the benchmark harness workspace.
-- Remaining performance caveats: `xxhash-rust`'s SSE2 XXH3 path and `ahash`'s AES-NI path are not ported (scalar/portable paths only); Rust references use hardware-specific code where their default features select it. `codecs.aes`/`codecs.salsa20` are correctness-tested scalar reference implementations (AES uses T-tables), not constant-time or audited cryptography.
-- `unicode` stringprep omits NFKC (the excluded High-complexity `unicode-normalization` crate). `unicode.reorder_line` omits UAX #9 N0 bracket-pair resolution. `formats.fax` covers Group 4 only.
-- Tests were transcribed from upstream test vectors, NIST/FIPS/RFC examples, and deterministic reference outputs; the workspace was forced through a fresh run with `BLOOD_NO_VERDICT_CACHE=1` (117 tests), and each Blood/Rust benchmark pair was re-run to confirm matching checksums.
-- Additional review: `bandage` reported 5 unused-constant errors, 39 duplication warnings (mostly repeated generated Unicode range-table byte patterns), and 32 functions over the default complexity limit; these are non-blocking review notes, not failing gates. `blood lint` exits 0 with 39 advice-only findings in `formats`/`math`.
-- Benchmark details and commands: `BENCHMARKS.md`.
+- APIs are intentionally small one-shot functions and plain structs, not full Rust API parity. Traits, iterator adapters, SIMD, hardware-specific paths, async/streaming and optional integrations were dropped.
+- Remaining performance caveats: scalar/reference xxhash (SSE2 XXH3 not ported), portable ahash fallback (AES-NI not ported), and scalar AES/Salsa20 reference code that is correctness-tested but not constant-time or audited.
+- Coverage simplifications: `unicode` stringprep omits NFKC, `unicode.reorder_line` omits UAX #9 N0 bracket-pair resolution, and `formats.fax` covers Group 4 only.
 
 ---
 Generated 2026-12-26 from the merged `blood-ports` workspace and the crates.io top-1,000 candidate evidence. Report is self-contained.
