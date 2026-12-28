@@ -1,0 +1,1147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blood Ports</title>
+<style>
+:root {
+  --base:#1e1e2e; --mantle:#181825; --crust:#11111b; --surface0:#313244; --surface1:#45475a;
+  --surface2:#585b70; --text:#cdd6f4; --subtext1:#bac2de; --subtext0:#a6adc8; --overlay1:#7f849c;
+  --teal:#94e2d5; --mauve:#cba6f7; --blue:#89b4fa; --yellow:#f9e2af; --green:#a6e3a1;
+  --peach:#fab387; --red:#f38ba8;
+}
+* { box-sizing: border-box; }
+html { background: var(--base); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.5; }
+body { margin: 0; padding: 32px 24px 64px; max-width: 1280px; margin-inline: auto; }
+h1 { font-size: 2rem; margin: 0 0 4px; color: var(--mauve); letter-spacing: -0.02em; }
+h2 { font-size: 1.35rem; margin: 42px 0 8px; color: var(--teal); border-bottom: 1px solid var(--surface1); padding-bottom: 6px; }
+h3 { font-size: 1.05rem; margin: 0; color: var(--text); }
+.sub { color: var(--subtext0); margin: 0 0 20px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 20px 0 24px; }
+.card { background: var(--mantle); border: 1px solid var(--surface1); border-radius: 10px; padding: 14px 16px; }
+.card .num { font-size: 1.8rem; font-weight: 700; color: var(--teal); line-height: 1.1; }
+.card .label { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext0); margin-top: 4px; }
+.card .note { font-size: .78rem; color: var(--subtext0); margin-top: 4px; }
+p { margin: 8px 0; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { background: var(--surface0); color: var(--text); padding: 1px 5px; border-radius: 4px; font-size: .88em; }
+pre { background: var(--crust); color: var(--text); border: 1px solid var(--surface1); border-radius: 8px; padding: 14px 16px; overflow-x: auto; font-size: .82rem; line-height: 1.45; }
+table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: .88rem; }
+th { text-align: left; color: var(--teal); border-bottom: 1px solid var(--surface2); padding: 8px 10px; font-weight: 600; }
+td { border-bottom: 1px solid var(--surface0); padding: 8px 10px; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.lib-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--subtext0); font-size: .85rem; margin: 4px 0 10px; }
+.lib-meta b { color: var(--text); font-weight: 600; }
+.crate { background: var(--mantle); border: 1px solid var(--surface0); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
+.crate-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin-bottom: 8px; }
+.crate-head .name { font-family: ui-monospace, monospace; font-weight: 700; color: var(--mauve); font-size: 1rem; }
+.badge { font-size: .72rem; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--surface2); color: var(--subtext1); white-space: nowrap; }
+.badge.ver { color: var(--blue); border-color: var(--blue); }
+.badge.lic { color: var(--green); border-color: var(--green); }
+.badge.rank { color: var(--yellow); border-color: var(--yellow); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.35fr); gap: 14px; }
+@media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+.label { font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: var(--overlay1); margin: 0 0 4px; }
+.api-list { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; padding: 0; list-style: none; }
+.api-list li { font-family: ui-monospace, monospace; font-size: .8rem; background: var(--surface0); padding: 2px 6px; border-radius: 4px; }
+.api-list .k { color: var(--peach); }
+.notes { color: var(--subtext1); font-size: .84rem; margin: 4px 0 0; }
+.muted { color: var(--subtext0); }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--blue); font-size: .88rem; }
+details ul { margin: 8px 0 0; padding-left: 20px; color: var(--subtext1); font-size: .86rem; }
+details li { margin: 3px 0; }
+.commit { color: var(--yellow); }
+.high { color: var(--red); }
+.ok { color: var(--green); }
+footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surface1); color: var(--subtext0); font-size: .8rem; }
+</style>
+</head>
+<body>
+<h1>Blood Ports</h1>
+<p class="sub">46 pure-logic crates from the crates.io top 1,000, grouped into 6 dependency-free Blood libraries and ported with one subagent per library.</p>
+
+<div class="cards">
+  <div class="card"><div class="num">46</div><div class="label">source crates ported</div><div class="note">all recommended, non-High complexity</div></div>
+  <div class="card"><div class="num">6</div><div class="label">Blood libraries</div><div class="note">hashers · text · unicode · codecs · formats · math</div></div>
+  <div class="card"><div class="num">72</div><div class="label">Blood files</div><div class="note">19,225 lines total</div></div>
+  <div class="card"><div class="num">117</div><div class="label">tests passing</div><div class="note">forced run, no verdict cache</div></div>
+  <div class="card"><div class="num">6 / 6</div><div class="label">libraries at or under 1.10x</div><div class="note">max speed 1.077x · max RSS 0.999x vs Rust</div></div>
+  <div class="card"><div class="num">0</div><div class="label">High-complexity ports</div><div class="note">11 High entries excluded</div></div>
+</div>
+
+<h2>What was done</h2>
+<p>Started from the earlier crates.io top-1,000 candidate report (59 candidates: 48 Recommended, 11 Stretch). This task asked for every recommended crate except High-complexity ones, combined into generic libraries, with the <code>blxl</code> port as the Blood style reference. That leaves exactly <b>46</b> source crates (all Low and Medium Recommended entries).</p>
+<p>The crates were grouped into six libraries by domain. Each library was assigned to its own subagent in an isolated git worktree on branch <code>hermes-subagent/&lt;library&gt;</code>. Each subagent created its package, ported the listed Rust sources from local crate tarballs, added tests, ran Blood gates, and committed. The parent merged the six branches into <code>trunk</code> at the repository root, added <code>workspace.blood</code>, <code>README.md</code>, <code>NOTICE.md</code> and <code>LICENSES/</code>, then ran the workspace gates.</p>
+<p><b>Optimization phase:</b> a second round of one subagent per library benchmarked each package against the original Rust crates, using identical deterministic workloads and checksums, then optimized real hotspots. All 6 libraries now pass with final Blood/Rust wall-time ratios from <b>0.116x to 1.077x</b> and peak-RSS ratios from <b>0.983x to 0.999x</b> (target was at most 1.10x for both), measured with Blood 0.0.25.</p>
+<p><b>No websites were used for porting or benchmarking.</b> The Rust sources came from local crate source tarballs; the Blood style reference was the <code>blxl</code> Blood port and the Blood 0.0.25 toolchain.</p>
+
+<h2>Library grouping</h2>
+<table>
+<thead><tr><th>Library</th><th>Crates</th><th>Why grouped</th><th>Files</th><th>Lines</th><th>Tests</th><th>Branch tip</th></tr></thead>
+<tbody>
+<tr>
+<td><code>hashers</code></td><td>7</td><td>All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.</td><td>10</td><td>1,150</td><td>13</td><td><code class="commit">6f1b305</code></td>
+</tr><tr>
+<td><code>text</code></td><td>10</td><td>String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.</td><td>13</td><td>3,347</td><td>22</td><td><code class="commit">0b296e5</code></td>
+</tr><tr>
+<td><code>unicode</code></td><td>8</td><td>Unicode property tables and text algorithms that share the same code-point lookup style and table generators.</td><td>16</td><td>6,547</td><td>21</td><td><code class="commit">3ff4f91</code></td>
+</tr><tr>
+<td><code>codecs</code></td><td>10</td><td>Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.</td><td>14</td><td>2,487</td><td>25</td><td><code class="commit">f3deca8</code></td>
+</tr><tr>
+<td><code>formats</code></td><td>7</td><td>Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.</td><td>11</td><td>4,053</td><td>22</td><td><code class="commit">15d3c0c</code></td>
+</tr><tr>
+<td><code>math</code></td><td>4</td><td>Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.</td><td>8</td><td>1,641</td><td>14</td><td><code class="commit">7e727b6</code></td>
+</tr></tbody></table>
+
+<h2>Optimization results</h2>
+<p>Measured with <code>measure.py --runs 15</code>, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Every Blood run below is at most 1.077x Rust wall time and 0.999x Rust peak RSS.</p>
+<table>
+<thead><tr><th>Library</th><th>Iters</th><th>Blood before ms</th><th>Blood after ms</th><th>Speedup</th><th>Rust ms</th><th>Blood/Rust wall</th><th>Blood/Rust p95</th><th>RSS Blood/Rust KiB</th><th>RSS ratio</th><th>Checksum</th></tr></thead>
+<tbody>
+<tr>
+<td><code>hashers</code></td><td>5000</td><td>1099.42</td><td><b>480.54</b></td><td>2.288x</td><td>446.24</td><td><b>1.077x</b></td><td>1.080x</td><td>18708 / 18960</td><td>0.987x</td><td><code>302533304675408304</code> MATCH</td>
+</tr><tr>
+<td><code>text</code></td><td>10000</td><td>683.38</td><td><b>589.83</b></td><td>1.159x</td><td>717.87</td><td><b>0.822x</b></td><td>0.822x</td><td>18772 / 19024</td><td>0.987x</td><td><code>1457166560737650725</code> MATCH</td>
+</tr><tr>
+<td><code>unicode</code></td><td>20000</td><td>760.18</td><td><b>480.27</b></td><td>1.583x</td><td>752.67</td><td><b>0.638x</b></td><td>0.660x</td><td>18708 / 19024</td><td>0.983x</td><td><code>14253378472646856645</code> MATCH</td>
+</tr><tr>
+<td><code>codecs</code></td><td>20000</td><td>461.86</td><td><b>231.00</b></td><td>1.999x</td><td>222.00</td><td><b>1.041x</b></td><td>1.036x</td><td>18920 / 18940</td><td>0.999x</td><td><code>3219912529457365413</code> MATCH</td>
+</tr><tr>
+<td><code>formats</code></td><td>180</td><td>764.02</td><td><b>220.26</b></td><td>3.469x</td><td>1900.45</td><td><b>0.116x</b></td><td>0.115x</td><td>18772 / 18976</td><td>0.989x</td><td><code>961001650321095717</code> MATCH</td>
+</tr><tr>
+<td><code>math</code></td><td>10000</td><td>1288.83</td><td><b>658.75</b></td><td>1.956x</td><td>814.16</td><td><b>0.809x</b></td><td>0.821x</td><td>18772 / 19024</td><td>0.987x</td><td><code>2793557640276106334</code> MATCH</td>
+</tr></tbody></table>
+
+<table>
+<thead><tr><th>Library</th><th>Optimizations applied</th></tr></thead>
+<tbody>
+<tr><td><code>hashers</code></td><td>Widening multiply via std.u64.wrapping_mul + mul_hi; @inline small helpers; seahash 32-byte four-lane block loop with direct LE loads and @inline(never) diffuse; foldhash @inline(never) long path + 96-byte chunk guard; xxhash 64-byte stripe guards and @inline. Added seahash block-boundary tests.</td></tr><tr><td><code>text</code></td><td>Case conversion writes word spans directly (no Vec&lt;str&gt; of words); strsim buffers and char vectors preallocate; jaro_winkler prefix decoded in place; textwrap word pipeline merged and preallocated; comfy_table BorderStyle params and preallocation; shlex preallocation. Profile: allocations -30.1%, allocated bytes -47.0%.</td></tr><tr><td><code>unicode</code></td><td>Single-pass char_data with char_indices and pre-sized vectors; pure-LTR fast path in reorder_line; pre-sized reorder/segmentation/linebreak buffers; std.text.Builder with capacity; @inline on trie lookup; stringprep map fast path. Profile: allocations 1.62M -&gt; 492.0K, bytes 151.4 -&gt; 78.6 MiB.</td></tr><tr><td><code>codecs</code></td><td>AES swapped byte rounds for FIPS-197 Te0..Te3/Td0..Td3 T-tables (8 KiB) and an inverse round-key schedule; LZW encoder uses a fixed 8192-slot open-addressing table, decoder uses a 3-byte LSB reader, allocation-free code reversal and pre-sized output. Profile: instructions 10.126B -&gt; 4.800B, heap allocs 9.60M -&gt; 0.82M, heap bytes 1.412 GB -&gt; 159.5 MB.</td></tr><tr><td><code>formats</code></td><td>Zopfli optimal-parse inner loop now uses a 259-entry length-symbol table and O(1) distance symbol instead of linear scans; fax helpers are @inline with preallocated/reused row buffers and length-grouped run-code tables; plist has an entity-free text fast path and @inline on whitespace/token helpers. Zopfli was ~85% of the baseline workload.</td></tr><tr><td><code>math</code></td><td>DDSketch BinStore.add_count uses binary search with append/matching-key fast paths; rand_distr normal/exponential/gamma use the upstream ZIGNOR ziggurat tables (math/ziggurat.blood) and Open01-first draw order. Part probes: ddsketch 25 ms -&gt; 15 ms, distributions 188 ms -&gt; 112 ms.</td></tr></tbody></table>
+
+<h2>Per-library details</h2>
+<h3 id="lib-hashers" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">hashers</h3>
+<div class="lib-meta"><span><b>Files:</b> 10</span><span><b>Lines:</b> 1,150</span><span><b>Tests:</b> 13</span><span><b>Subagent branch:</b> <code>hermes-subagent/hashers</code> @ <code class="commit">6f1b305</code></span></div>
+<p class="notes">All hash functions. Same shape (bytes in, integer out), no tables, no dependencies; one library keeps the naming consistent.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">seahash</span>
+  <span class="badge ver">v4.1.0</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #726</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/seahash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> seahash</li><li><span class="k">fn</span> seahash_seeded</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from seahash 4.1.0 (MIT): src/reference.rs, src/helper.rs and src/buffer.rs.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">twox-hash</span>
+  <span class="badge ver">v2.1.5</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #474</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/xxhash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">fn</span> xxh32</li><li><span class="k">fn</span> xxh64</li><li><span class="k">fn</span> xxh3_64</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from xxhash-rust 0.8.21 (BSL-1.0): src/xxh32.rs, src/xxh64.rs, src/xxh3.rs, src/const_xxh32.rs, src/const_xxh64.rs, src/const_xxh3.rs and src/xxh3_common.rs. Scalar/reference paths only; no SIMD. Cross-checked against twox-hash 2.1.5 (MIT).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">xxhash-rust</span>
+  <span class="badge ver">v0.8.21</span>
+  <span class="badge lic">BSL-1.0</span>
+  <span class="badge rank">crates.io #759</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/xxhash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">fn</span> xxh32</li><li><span class="k">fn</span> xxh64</li><li><span class="k">fn</span> xxh3_64</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from xxhash-rust 0.8.21 (BSL-1.0): src/xxh32.rs, src/xxh64.rs, src/xxh3.rs, src/const_xxh32.rs, src/const_xxh64.rs, src/const_xxh3.rs and src/xxh3_common.rs. Scalar/reference paths only; no SIMD. Cross-checked against twox-hash 2.1.5 (MIT).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">foldhash</span>
+  <span class="badge ver">v0.2.0</span>
+  <span class="badge lic">Zlib</span>
+  <span class="badge rank">crates.io #125</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/foldhash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (1)</div>
+    <ul class="api-list"><li><span class="k">fn</span> foldhash</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from foldhash 0.2.0 (Zlib): src/lib.rs, src/seed.rs, src/fast.rs and src/quality.rs. Uses the &quot;quality&quot; FoldHasher with the deterministic FixedState seed derivation: per_hasher_seed = folded_multiply(seed, ARBITRARY4) ^ ARBITRARY3 and the fixed shared seed [ARBITRARY6..ARBITRARY11].</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">ahash</span>
+  <span class="badge ver">v0.8.17</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #141</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/ahash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (1)</div>
+    <ul class="api-list"><li><span class="k">fn</span> ahash</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from ahash 0.8.17 (MIT OR Apache-2.0): src/fallback_hash.rs, src/operations.rs and src/random_state.rs. This is the portable fallback algorithm only; the AES-NI hardware path (src/aes_hash.rs) was omitted. Keys follow `RandomState::with_seeds(key_a, key_b, 0, 0)`: buffer = [key_a ^ PI2[0], key_b ^ PI2[1]] and keys = [PI2[2], PI2[3]].</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">fxhash</span>
+  <span class="badge ver">v0.2.1</span>
+  <span class="badge lic">Apache-2.0/MIT</span>
+  <span class="badge rank">crates.io #770</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/fxhash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> fxhash64</li><li><span class="k">fn</span> fxhash32</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from fxhash 0.2.1 (Apache-2.0/MIT), lib.rs `FxHasher64` and `FxHasher32` (the classic FxHash also shipped by rustc-hash 2.1.5, Apache-2.0 OR MIT). rustc-hash 2.x replaced FxHash with a polynomial byte hash; this module keeps the classic multiply/rotate FxHash named by `fxhash64`/`fxhash32`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">rustc-hash</span>
+  <span class="badge ver">v2.1.5</span>
+  <span class="badge lic">Apache-2.0 OR MIT</span>
+  <span class="badge rank">crates.io #95</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>hashers/rustc_hash.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> rustc_hash64</li><li><span class="k">fn</span> rustc_hash32</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from rustc-hash 2.1.5 (Apache-2.0 OR MIT): src/lib.rs (`FxHasher`, `hash_bytes`, `multiply_mix`, `add_to_hash`, `finish`). `rustc_hash64` is the 64-bit pointer-width configuration (`K = 0xf1357aea2e62a9c5`, finish `rotate_left(26)`); `rustc_hash32` is the 32-bit pointer-width configuration (`K = 0x93d765dd`, `write_u64` mixes low then high 32 bits, finish `rotate_left(15) ^ hash`). The wide `multiply_mix` path used on x86_64/aarch64 is ported; the narrow 32-bit `multiply_mix` fallback is not.</p>
+  </div>
+</div>
+</article><details><summary>13 tests in hashers</summary><ul><li>seahash empty and multi-byte vectors</li><li>seahash seeded vectors</li><li>seahash 32-byte block boundaries</li><li>xxh32 vectors</li><li>xxh64 vectors</li><li>xxh3_64 vectors</li><li>foldhash empty and multi-byte vectors</li><li>foldhash long input vectors</li><li>ahash empty and multi-byte vectors</li><li>ahash block-boundary vectors</li><li>fxhash empty and multi-byte vectors</li><li>rustc_hash empty and multi-byte vectors</li><li>rustc_hash long input vectors</li></ul></details>
+<h3 id="lib-text" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">text</h3>
+<div class="lib-meta"><span><b>Files:</b> 13</span><span><b>Lines:</b> 3,347</span><span><b>Tests:</b> 22</span><span><b>Subagent branch:</b> <code>hermes-subagent/text</code> @ <code class="commit">0b296e5</code></span></div>
+<p class="notes">String and prose utilities: case conversion, inflection, similarity, shell splitting, MIME and email parsing, wrapping, tables.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">heck</span>
+  <span class="badge ver">v0.5.0</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #26</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/case.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (15)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Case</li><li><span class="k">fn</span> split_words</li><li><span class="k">fn</span> to_case</li><li><span class="k">fn</span> to_snake</li><li><span class="k">fn</span> to_screaming_snake</li><li><span class="k">fn</span> to_kebab</li><li><span class="k">fn</span> to_pascal</li><li><span class="k">fn</span> to_camel</li><li><span class="k">fn</span> to_title</li><li><span class="k">fn</span> to_train</li><li><span class="k">fn</span> to_sentence</li><li><span class="k">fn</span> to_upper</li><li><span class="k">fn</span> to_lower</li><li><span class="k">fn</span> pluralize</li><li><span class="k">fn</span> singularize</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Case conversion and English inflection for the `text` package. Ported from: - heck 0.5.0 (MIT OR Apache-2.0), Copyright (c) 2016 Varun Sudhakaran, word-boundary transform algorithm (`transform`, `lowercase`, `uppercase`, `capitalize`). - convert_case 0.12.0 (MIT), Copyright (c) 2018 David Parrish, `Case` names and patterns. - Inflector 0.11.4 (BSD-2-Clause), Copyright (c) Josh Teeter, pluralize/singularize rule lists and uncountable word table.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">convert_case</span>
+  <span class="badge ver">v0.12.0</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #249</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/case.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (15)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Case</li><li><span class="k">fn</span> split_words</li><li><span class="k">fn</span> to_case</li><li><span class="k">fn</span> to_snake</li><li><span class="k">fn</span> to_screaming_snake</li><li><span class="k">fn</span> to_kebab</li><li><span class="k">fn</span> to_pascal</li><li><span class="k">fn</span> to_camel</li><li><span class="k">fn</span> to_title</li><li><span class="k">fn</span> to_train</li><li><span class="k">fn</span> to_sentence</li><li><span class="k">fn</span> to_upper</li><li><span class="k">fn</span> to_lower</li><li><span class="k">fn</span> pluralize</li><li><span class="k">fn</span> singularize</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Case conversion and English inflection for the `text` package. Ported from: - heck 0.5.0 (MIT OR Apache-2.0), Copyright (c) 2016 Varun Sudhakaran, word-boundary transform algorithm (`transform`, `lowercase`, `uppercase`, `capitalize`). - convert_case 0.12.0 (MIT), Copyright (c) 2018 David Parrish, `Case` names and patterns. - Inflector 0.11.4 (BSD-2-Clause), Copyright (c) Josh Teeter, pluralize/singularize rule lists and uncountable word table.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">Inflector</span>
+  <span class="badge ver">v0.11.4</span>
+  <span class="badge lic">BSD-2-Clause</span>
+  <span class="badge rank">crates.io #862</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/case.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (15)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Case</li><li><span class="k">fn</span> split_words</li><li><span class="k">fn</span> to_case</li><li><span class="k">fn</span> to_snake</li><li><span class="k">fn</span> to_screaming_snake</li><li><span class="k">fn</span> to_kebab</li><li><span class="k">fn</span> to_pascal</li><li><span class="k">fn</span> to_camel</li><li><span class="k">fn</span> to_title</li><li><span class="k">fn</span> to_train</li><li><span class="k">fn</span> to_sentence</li><li><span class="k">fn</span> to_upper</li><li><span class="k">fn</span> to_lower</li><li><span class="k">fn</span> pluralize</li><li><span class="k">fn</span> singularize</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Case conversion and English inflection for the `text` package. Ported from: - heck 0.5.0 (MIT OR Apache-2.0), Copyright (c) 2016 Varun Sudhakaran, word-boundary transform algorithm (`transform`, `lowercase`, `uppercase`, `capitalize`). - convert_case 0.12.0 (MIT), Copyright (c) 2018 David Parrish, `Case` names and patterns. - Inflector 0.11.4 (BSD-2-Clause), Copyright (c) Josh Teeter, pluralize/singularize rule lists and uncountable word table.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">strsim</span>
+  <span class="badge ver">v0.11.1</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #52</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/strsim.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (7)</div>
+    <ul class="api-list"><li><span class="k">fn</span> hamming</li><li><span class="k">fn</span> levenshtein</li><li><span class="k">fn</span> osa_distance</li><li><span class="k">fn</span> damerau_levenshtein</li><li><span class="k">fn</span> jaro</li><li><span class="k">fn</span> jaro_winkler</li><li><span class="k">fn</span> sorensen_dice</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">String similarity metrics for the `text` package. Ported from strsim 0.11.1 (MIT), Copyright (c) 2015 Danny Guo, Titus Wormer, Fredrik Röbergh, Dominik Brämer, et al. Operates on Unicode scalars like the upstream crate.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">shlex</span>
+  <span class="badge ver">v2.0.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #67</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/shlex.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> split_bytes</li><li><span class="k">fn</span> split</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">POSIX shell-like word splitting for the `text` package. Ported from shlex 2.0.1 (MIT OR Apache-2.0), Copyright 2015 Nicholas Allegra (comex).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">mime</span>
+  <span class="badge ver">v0.3.18</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #192</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/mime.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (17)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Mime</li><li><span class="k">fn</span> Mime.parse</li><li><span class="k">fn</span> Mime.kind</li><li><span class="k">fn</span> Mime.subtype</li><li><span class="k">fn</span> Mime.suffix</li><li><span class="k">fn</span> Mime.essence</li><li><span class="k">fn</span> Mime.to_str</li><li><span class="k">fn</span> Mime.param</li><li><span class="k">fn</span> text_plain</li><li><span class="k">fn</span> octet_stream</li><li><span class="k">fn</span> kind</li><li><span class="k">fn</span> subtype</li><li><span class="k">fn</span> suffix</li><li><span class="k">fn</span> essence</li><li><span class="k">fn</span> param</li><li><span class="k">fn</span> parse</li><li><span class="k">fn</span> parse_mime</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Media type parsing for the `text` package. Ported from mime 0.3.18 (MIT OR Apache-2.0), Copyright (c) 2014-2018 Sean McArthur. The parser keeps the upstream token grammar, parameter grammar and error kinds; parameters are stored as a simple name/value list, so `to_str` re-serializes them unquoted and with normalized spacing instead of preserving the original source bytes.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">email_address</span>
+  <span class="badge ver">v0.3.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #901</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/email.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (7)</div>
+    <ul class="api-list"><li><span class="k">struct</span> EmailAddress</li><li><span class="k">fn</span> EmailAddress.parse</li><li><span class="k">fn</span> parse_email</li><li><span class="k">fn</span> is_valid</li><li><span class="k">fn</span> EmailAddress.is_valid</li><li><span class="k">fn</span> to_str</li><li><span class="k">fn</span> EmailAddress.to_str</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Email address validation for the `text` package. Ported from email_address 0.3.1 (MIT OR Apache-2.0), Copyright 2025 Simon Johnston. Implements the upstream default parser options: display names allowed, domain literals allowed, minimum sub-domains 0, local part limited to 64 bytes. The diesel/sqlx/serde/ utoipa/zeroize integrations are not ported.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">textwrap</span>
+  <span class="badge ver">v0.16.4</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #342</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/textwrap.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (4)</div>
+    <ul class="api-list"><li><span class="k">fn</span> wrap</li><li><span class="k">fn</span> fill</li><li><span class="k">fn</span> indent</li><li><span class="k">fn</span> dedent</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Word wrapping, filling, indenting and dedenting for the `text` package. Ported from textwrap 0.16.4 (MIT), Copyright (c) 2017 Martin Geisler. Uses the upstream first-fit greedy algorithm with ASCII-space word separation, hyphen splitting and long-word breaking. No optimal-fit, hyphenation dictionaries, terminal-size detection, unicode-linebreak or ANSI escape skipping.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unindent</span>
+  <span class="badge ver">v0.2.5</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #587</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/unindent.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (1)</div>
+    <ul class="api-list"><li><span class="k">fn</span> unindent</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Common-indentation removal for the `text` package. Ported from unindent 0.2.5 (MIT OR Apache-2.0), Copyright (c) 2018 David Tolnay. Follows the upstream rules: count leading whitespace on every line after the first, ignoring whitespace-only lines; take the minimum; drop the first line when the text starts with a newline; remove that minimum from every line after the first; keep blank lines and CRLF line endings.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">comfy-table</span>
+  <span class="badge ver">v8.0.1</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #914</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>text/comfy_table.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (6)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Table</li><li><span class="k">fn</span> Table.new</li><li><span class="k">fn</span> Table.header</li><li><span class="k">fn</span> Table.row</li><li><span class="k">fn</span> Table.set_max_width</li><li><span class="k">fn</span> Table.render</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">ASCII table rendering for the `text` package. Ported from comfy-table 8.0.1 (MIT), Copyright (c) 2020 Nils André. Uses the upstream `ASCII_FULL` preset (`+---+` top/bottom, `| cell |` rows with one space of padding on each side, `+===+` header separator, `|---+---|` row separators) and left alignment. Dynamic content arrangement is replaced by a simple `set_max_width` that shrinks the widest columns and wraps wrapped cell lines with `textwrap.wrap`; colours, styling and terminal-width detection are not ported.</p>
+  </div>
+</div>
+</article><details><summary>22 tests in text</summary><ul><li>case: heck word boundaries and all cases</li><li>case: heck upstream vectors</li><li>pluralize: Inflector rule vectors</li><li>singularize: Inflector rule vectors</li><li>strsim: hamming and levenshtein upstream vectors</li><li>strsim: osa and damerau upstream vectors</li><li>strsim: jaro and jaro-winkler upstream vectors</li><li>strsim: sorensen-dice upstream vectors</li><li>shlex: upstream split vectors</li><li>shlex: errors and byte splitting</li><li>mime: constants and accessors</li><li>mime: parsing and parameters</li><li>mime: rejects empty and invalid tokens</li><li>email: upstream valid examples</li><li>email: upstream invalid examples and error kinds</li><li>email: parse wraps the original text</li><li>textwrap: upstream wrap vectors</li><li>textwrap: fill, indent and dedent</li><li>unindent: upstream behaviour</li><li>comfy_table: simple table matches comfy-table ASCII_FULL</li><li>comfy_table: missing columns and single column</li><li>comfy_table: multi-line cells and max width wrapping</li></ul></details>
+<h3 id="lib-unicode" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">unicode</h3>
+<div class="lib-meta"><span><b>Files:</b> 16</span><span><b>Lines:</b> 6,547</span><span><b>Tests:</b> 21</span><span><b>Subagent branch:</b> <code>hermes-subagent/unicode</code> @ <code class="commit">3ff4f91</code></span></div>
+<p class="notes">Unicode property tables and text algorithms that share the same code-point lookup style and table generators.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-ident</span>
+  <span class="badge ver">v1.0.27</span>
+  <span class="badge lic">(MIT OR Apache-2.0) AND Unicode-3.0</span>
+  <span class="badge rank">crates.io #18</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/xid.blood</code> <code>unicode/tables_xid.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> is_xid_start</li><li><span class="k">fn</span> is_xid_continue</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">XID_Start / XID_Continue (UAX #31). Ported from: - unicode-ident 1.0.27 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0, licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) David Tolnay. - unicode-xid 0.2.6 (`src/lib.rs`, `src/tables.rs`), UCD 16.0.0, licence: MIT OR Apache-2.0, Copyright 2012-2024 The Rust Project Developers. The lookup uses unicode-ident&#x27;s 2-level trie over 512-bit leaf chunks; unicode-xid is the older equivalent range-table implementation of the same properties. Code points above U+10FFFF return `false`.</p> <p class="notes">XID_Start / XID_Continue trie tables for `xid.blood`. Ported verbatim from unicode-ident 1.0.27 `src/tables.rs` (UCD 18.0.0; MIT OR Apache-2.0 AND Unicode-3.0, Copyright (c) David Tolnay). The 2-level trie indexes 512-bit leaf chunks; `TRIE_*` holds chunk numbers and `LEAF` holds the packed bitmaps (XID_Start and XID_Continue share `LEAF`).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-xid</span>
+  <span class="badge ver">v0.2.6</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #231</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/xid.blood</code> <code>unicode/tables_xid.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> is_xid_start</li><li><span class="k">fn</span> is_xid_continue</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">XID_Start / XID_Continue (UAX #31). Ported from: - unicode-ident 1.0.27 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0, licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) David Tolnay. - unicode-xid 0.2.6 (`src/lib.rs`, `src/tables.rs`), UCD 16.0.0, licence: MIT OR Apache-2.0, Copyright 2012-2024 The Rust Project Developers. The lookup uses unicode-ident&#x27;s 2-level trie over 512-bit leaf chunks; unicode-xid is the older equivalent range-table implementation of the same properties. Code points above U+10FFFF return `false`.</p> <p class="notes">XID_Start / XID_Continue trie tables for `xid.blood`. Ported verbatim from unicode-ident 1.0.27 `src/tables.rs` (UCD 18.0.0; MIT OR Apache-2.0 AND Unicode-3.0, Copyright (c) David Tolnay). The 2-level trie indexes 512-bit leaf chunks; `TRIE_*` holds chunk numbers and `LEAF` holds the packed bitmaps (XID_Start and XID_Continue share `LEAF`).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-properties</span>
+  <span class="badge ver">v0.1.5</span>
+  <span class="badge lic">(MIT OR Apache-2.0) AND Unicode-3.0</span>
+  <span class="badge rank">crates.io #508</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/categories.blood</code> <code>unicode/tables_categories.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (10)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Category</li><li><span class="k">fn</span> category</li><li><span class="k">fn</span> is_letter</li><li><span class="k">fn</span> is_mark</li><li><span class="k">fn</span> is_number</li><li><span class="k">fn</span> is_punctuation</li><li><span class="k">fn</span> is_symbol</li><li><span class="k">fn</span> is_separator</li><li><span class="k">fn</span> is_other</li><li><span class="k">fn</span> is_emoji</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">General_Category groups and emoji properties. Ported from: - unicode-properties 0.1.5 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0, licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) The Rust Project Developers. - unicode_categories 0.1.1 (`src/lib.rs`, `src/tables.rs`), licence: MIT OR Apache-2.0 (the older per-category implementation of the same General_Category property). The 30 General_Category values are grouped into the 7 `GeneralCategoryGroup`s (`Category`). The range tables (flat `[lo, hi, ...]` plus parallel value arrays) are in `blood`.</p> <p class="notes">General-category and emoji-property range tables for `categories.blood`. Ported from unicode-properties 0.1.5 `src/tables.rs` (UCD 18.0.0; (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) The Rust Project Developers). Each range table is flat `[lo0, hi0, lo1, hi1, ...]` inclusive code-point ranges, sorted and non-overlapping, with a parallel value array. `GC_GROUPS` values index the `Category` enum order (0 Letter .. 6 Other). `EMOJI_STATUS` values index the EmojiStatus variant order: 0 NonEmoji, 1 NonEmojiButEmojiComponent, 2 EmojiPresentation, 3 EmojiModifierBase, 4 EmojiPresentationAndModifierBase, 5 EmojiOther, 6 EmojiPresentationAndEmojiComponent, 7 EmojiPresentationAndModifierAndEmojiComponent, 8 EmojiOtherAndEmojiComponent</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode_categories</span>
+  <span class="badge ver">v0.1.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #909</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/categories.blood</code> <code>unicode/tables_categories.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (10)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Category</li><li><span class="k">fn</span> category</li><li><span class="k">fn</span> is_letter</li><li><span class="k">fn</span> is_mark</li><li><span class="k">fn</span> is_number</li><li><span class="k">fn</span> is_punctuation</li><li><span class="k">fn</span> is_symbol</li><li><span class="k">fn</span> is_separator</li><li><span class="k">fn</span> is_other</li><li><span class="k">fn</span> is_emoji</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">General_Category groups and emoji properties. Ported from: - unicode-properties 0.1.5 (`src/lib.rs`, `src/tables.rs`), UCD 18.0.0, licence: (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) The Rust Project Developers. - unicode_categories 0.1.1 (`src/lib.rs`, `src/tables.rs`), licence: MIT OR Apache-2.0 (the older per-category implementation of the same General_Category property). The 30 General_Category values are grouped into the 7 `GeneralCategoryGroup`s (`Category`). The range tables (flat `[lo, hi, ...]` plus parallel value arrays) are in `blood`.</p> <p class="notes">General-category and emoji-property range tables for `categories.blood`. Ported from unicode-properties 0.1.5 `src/tables.rs` (UCD 18.0.0; (MIT OR Apache-2.0) AND Unicode-3.0, Copyright (c) The Rust Project Developers). Each range table is flat `[lo0, hi0, lo1, hi1, ...]` inclusive code-point ranges, sorted and non-overlapping, with a parallel value array. `GC_GROUPS` values index the `Category` enum order (0 Letter .. 6 Other). `EMOJI_STATUS` values index the EmojiStatus variant order: 0 NonEmoji, 1 NonEmojiButEmojiComponent, 2 EmojiPresentation, 3 EmojiModifierBase, 4 EmojiPresentationAndModifierBase, 5 EmojiOther, 6 EmojiPresentationAndEmojiComponent, 7 EmojiPresentationAndModifierAndEmojiComponent, 8 EmojiOtherAndEmojiComponent</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-bidi</span>
+  <span class="badge ver">v0.3.18</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #285</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/bidi.blood</code> <code>unicode/tables_bidi.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">enum</span> BidiClass</li><li><span class="k">fn</span> bidi_class</li><li><span class="k">fn</span> reorder_line</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Unicode Bidirectional Algorithm (UAX #9), simplified. Ported from unicode-bidi 0.3.18 (`src/lib.rs`, `src/char_data/mod.rs`, `src/char_data/tables.rs`, `src/explicit.rs`, `src/prepare.rs`, `src/implicit.rs`, `src/level.rs`), UCD 16.0.0, licence: MIT OR Apache-2.0, Copyright 2015 The Servo Project Developers. `bidi_class` returns the Bidi_Class property (`BIDI_RANGES`/`BIDI_VALUES` in `tables_bidi.blood`, default L). `reorder_line` applies a simplified UAX #9 to the string: paragraph splitting on class B, paragraph base direction from the first strong character (P2/P3), X1-X8 explicit embeddings/overrides and isolates, W1-W7 weak resolution, N1-N2 neutral resolution, I1-I2 implicit levels, L1 resets and L2 reordering, one line per paragraph. Explicit formatting controls (LRE/RLE/LRO/RLO/PDF) are resolved to BN for class resolution as UAX #9 X9 specifies. Simplifications: bracket-pair rule N0 is not implemented (no BidiBrackets table), and L3/L4 (combining marks / mirroring) are left to the caller.</p> <p class="notes">Bidi_Class range table for `bidi.blood`. Ported from unicode-bidi 0.3.18 `src/char_data/tables.rs` (UCD 16.0.0; MIT OR Apache-2.0, Copyright 2015 The Servo Project Developers). `BIDI_RANGES` is flat `[lo0, hi0, lo1, hi1, ...]` inclusive ranges; `BIDI_VALUES` indexes the `BidiClass` enum order (0 L, 1 R, 2 AL, 3 EN, 4 ES, 5 ET, 6 AN, 7 CS, 8 NSM, 9 BN, 10 B, 11 S, 12 WS, 13 ON, 14 LRE, 15 LRO, 16 RLE, 17 RLO, 18 PDF, 19 LRI, 20 RLI, 21 FSI, 22 PDI). Code points not listed default to L (UAX #9).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-linebreak</span>
+  <span class="badge ver">v0.1.5</span>
+  <span class="badge lic">Apache-2.0</span>
+  <span class="badge rank">crates.io #832</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/linebreak.blood</code> <code>unicode/tables_linebreak.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">enum</span> BreakClass</li><li><span class="k">fn</span> linebreak_class</li><li><span class="k">fn</span> break_opportunities</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Unicode Line Breaking Algorithm (UAX #14) pair table. Ported from unicode-linebreak 0.1.5 (`src/lib.rs`, `src/shared.rs`, `src/tables.rs`), UCD 15.0.0, licence: Apache-2.0, Copyright (c) 2017-2019 Wim Looman. `linebreak_class` returns the Line_Break property from the 3-level trie in `tables_linebreak.blood`. `break_opportunities` returns the byte offsets at which a line break is allowed (including end-of-text), using the crate&#x27;s `PAIR_TABLE` and state machine.</p> <p class="notes">UAX #14 line-break property tables for `linebreak.blood`. Ported from unicode-linebreak 0.1.5 `src/tables.rs` and `src/shared.rs` (UCD 15.0.0; Apache-2.0, Copyright (c) 2017-2019 Wim Looman). `BREAK_PROP_TRIE_INDEX` and `BREAK_PROP_TRIE_DATA` are the 3-level trie used by `break_property`; data values index the `BreakClass` enum order (0 Mandatory .. 42 Unknown). `PAIR_TABLE[row][col]` is the pair table entry: bit 7 (`0x80`) allows a break, bit 6 (`0x40`) makes it mandatory, and the low 6 bits are the next state index. Row/column 43 is end-of-text (`eot`) and row 44 is start-of-text (`sot`).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">unicode-segmentation</span>
+  <span class="badge ver">v1.14.0</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #224</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/segmentation.blood</code> <code>unicode/tables_segmentation.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> word_boundaries</li><li><span class="k">fn</span> sentence_boundaries</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">UAX #29 word and sentence boundaries. Ported from unicode-segmentation 1.14.0 (`src/word.rs`, `src/sentence.rs`, `src/tables.rs`), UCD 18.0.0, licence: MIT OR Apache-2.0, Copyright 2012-2018 The Rust Project Developers. Grapheme clusters are already provided by `std.text`; this file ports the word and sentence boundary state machines. `word_boundaries` and `sentence_boundaries` return boundary byte offsets in ascending order, including `0` and `s.len()` (an empty string returns `[0]`). The crate&#x27;s per-block lookup tables are replaced by a binary search over the same range tables in `tables_segmentation.blood`.</p> <p class="notes">UAX #29 word/sentence break property tables for `segmentation.blood`. Ported from unicode-segmentation 1.14.0 `src/tables.rs` (UCD 18.0.0; MIT OR Apache-2.0, Copyright 2012-2018 The Rust Project Developers). The crate&#x27;s per-block lookup tables are pure speed optimisations and are replaced by a binary search over the same sorted range tables. `WORD_TABLE_VALUES` indexes the WordCat enum order: 0 ALetter, 1 Any, 2 CR, 3 DoubleQuote, 4 Extend, 5 ExtendNumLet, 6 Format, 7 HebrewLetter, 8 Katakana, 9 LF, 10 MidLetter, 11 MidNum, 12 MidNumLet, 13 Newline, 14 Numeric, 15 RegionalIndicator, 16 SingleQuote, 17 WSegSpace, 18 Zwj `SENTENCE_TABLE_VALUES` indexes the SentenceCat enum order: 0 ATerm, 1 Any, 2 CR, 3 Close, 4 Extend, 5 Format, 6 LF, 7 Lower, 8 Numeric, 9 OLetter, 10 SContinue, 11 STerm, 12 Sep, 13 Sp, 14 Upper `PICTOGRAPHIC_RANGES` is the `EC_Extended_Pictographic` subset of `emoji_cat_table` (flat inclusive `[lo, hi]` pairs).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">stringprep</span>
+  <span class="badge ver">v0.1.5</span>
+  <span class="badge lic">MIT/Apache-2.0</span>
+  <span class="badge rank">crates.io #493</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>unicode/stringprep.blood</code> <code>unicode/tables_stringprep.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (5)</div>
+    <ul class="api-list"><li><span class="k">fn</span> map</li><li><span class="k">fn</span> is_prohibited</li><li><span class="k">fn</span> check_prohibited</li><li><span class="k">fn</span> check_bidi</li><li><span class="k">fn</span> is_unassigned</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">RFC 3454 stringprep helpers. Ported from stringprep 0.1.5 (`src/lib.rs`, `src/tables.rs`, `src/rfc3454.rs`), licence: MIT/Apache-2.0. The B.1, C.* and D.* character sets are the constants from `src/tables.rs`; the A.1 unassigned table is in `tables_stringprep.blood`. Limitation: NFKC normalization is NOT implemented (it lives in the excluded high-complexity unicode-normalization crate). `map` applies only the B.1 &quot;commonly mapped to nothing&quot; mapping; it does not replace non-ASCII space characters with U+0020 and performs no case folding or normalization. `check_bidi` implements RFC 3454 section 6 using `bidi.bidi_class`. `is_prohibited` checks the C.1.2-C.9 prohibited tables; C.5 (surrogate codes) is checked explicitly because `u32` (unlike Rust `char`) can hold surrogate values.</p> <p class="notes">RFC 3454 A.1 table for `stringprep.blood`. Ported from stringprep 0.1.5 `src/rfc3454.rs` (`A_1`: unassigned code points in Unicode 3.2; MIT/Apache-2.0). `A1_RANGES` is flat inclusive `[lo, hi]` pairs. The B.1, C.* and D.* character sets live in `stringprep.blood` as in the crate&#x27;s `src/tables.rs`.</p>
+  </div>
+</div>
+</article><details><summary>21 tests in unicode</summary><ul><li>XID basics</li><li>XID_Start matches unicode-xid upstream vectors</li><li>XID_Continue matches unicode-xid upstream vectors</li><li>XID distinguishes start from continue for marks and symbols</li><li>General_Category groups</li><li>Category convenience predicates</li><li>Emoji property</li><li>unicode_categories upstream vectors</li><li>Bidi class lookups</li><li>reorder_line keeps pure LTR unchanged</li><li>reorder_line reorders RTL runs</li><li>reorder_line handles embedding and isolate controls</li><li>Line break classes</li><li>Line break opportunities</li><li>Word boundaries</li><li>Word boundaries for emoji sequences</li><li>Sentence boundaries</li><li>stringprep B.1 mapping removes soft hyphen and other ignorables</li><li>stringprep prohibited output checks</li><li>stringprep bidirectional check</li><li>stringprep A.1 unassigned code points</li></ul></details>
+<h3 id="lib-codecs" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">codecs</h3>
+<div class="lib-meta"><span><b>Files:</b> 14</span><span><b>Lines:</b> 2,487</span><span><b>Tests:</b> 25</span><span><b>Subagent branch:</b> <code>hermes-subagent/codecs</code> @ <code class="commit">f3deca8</code></span></div>
+<p class="notes">Byte transforms and encodings: framing, LZW, CESU-8, float widths, and the AES/CBC/CTR/padding set that shares one AES key type.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">cobs</span>
+  <span class="badge ver">v0.5.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #923</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/cobs.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (4)</div>
+    <ul class="api-list"><li><span class="k">fn</span> cobs_max_encoding_length</li><li><span class="k">fn</span> cobs_encode</li><li><span class="k">fn</span> cobs_decode</li><li><span class="k">fn</span> cobs_decode_with_sentinel</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from cobs 0.5.1 (MIT OR Apache-2.0): src/enc.rs (EncoderState / CobsEncoder) and src/dec.rs (decode_in_place_report / decode). The crate&#x27;s flat public names `encode` / `decode` are prefixed with `cobs_` because Blood has a single flat namespace per package and weezl also exports `encode` / `decode`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">weezl</span>
+  <span class="badge ver">v0.2.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #609</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/weezl.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> lzw_encode</li><li><span class="k">fn</span> lzw_decode</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from weezl 0.2.1 (MIT OR Apache-2.0): src/encode.rs (LsbBuffer / EncodeState / Tree) and src/decode.rs (LsbBuffer / Table / DecodeState). GIF-style LZW: LSB-first packing, clear code = 1 &lt;&lt; min_code_size, end code = clear + 1, code widths grow from min_code_size + 1 up to 12 bits, and the dictionary resets at 4096 entries. The crate&#x27;s flat names `encode` / `decode` are prefixed with `lzw_` because Blood has one flat namespace per package and cobs also exports `encode` / `decode`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">cesu8</span>
+  <span class="badge ver">v1.1.0</span>
+  <span class="badge lic">Apache-2.0/MIT</span>
+  <span class="badge rank">crates.io #810</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/cesu8.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">fn</span> to_cesu8</li><li><span class="k">fn</span> from_cesu8</li><li><span class="k">fn</span> cesu8_needs_encoded</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from cesu8 1.1.0 (MIT OR Apache-2.0, Copyright 2012-2014 The Rust Project Developers and Eric Kidd): src/lib.rs (to_cesu8_internal, from_cesu8_internal, decode_from_iter, dec_surrogate, dec_surrogates, enc_surrogate) and src/unicode.rs. The scalar scanning helpers also match simd_cesu8 1.2.1 (MIT OR Apache-2.0) src/implementation/fallback.rs (contains_utf8_4_byte_char_header) and src/internal.rs. simd_cesu8&#x27;s SIMD/word-at-a-time paths are omitted; this file is the portable scalar path.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">simd_cesu8</span>
+  <span class="badge ver">v1.2.1</span>
+  <span class="badge lic">Apache-2.0 OR MIT</span>
+  <span class="badge rank">crates.io #976</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/cesu8.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">fn</span> to_cesu8</li><li><span class="k">fn</span> from_cesu8</li><li><span class="k">fn</span> cesu8_needs_encoded</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from cesu8 1.1.0 (MIT OR Apache-2.0, Copyright 2012-2014 The Rust Project Developers and Eric Kidd): src/lib.rs (to_cesu8_internal, from_cesu8_internal, decode_from_iter, dec_surrogate, dec_surrogates, enc_surrogate) and src/unicode.rs. The scalar scanning helpers also match simd_cesu8 1.2.1 (MIT OR Apache-2.0) src/implementation/fallback.rs (contains_utf8_4_byte_char_header) and src/internal.rs. simd_cesu8&#x27;s SIMD/word-at-a-time paths are omitted; this file is the portable scalar path.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">half</span>
+  <span class="badge ver">v2.7.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #281</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/half.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (16)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Half</li><li><span class="k">struct</span> Bfloat16</li><li><span class="k">fn</span> Half.from_bits</li><li><span class="k">fn</span> Half.bits</li><li><span class="k">fn</span> Half.is_nan</li><li><span class="k">fn</span> Half.is_infinite</li><li><span class="k">fn</span> Half.is_sign_negative</li><li><span class="k">fn</span> Half.from_f32</li><li><span class="k">fn</span> Half.to_f32</li><li><span class="k">fn</span> Bfloat16.from_bits</li><li><span class="k">fn</span> Bfloat16.bits</li><li><span class="k">fn</span> Bfloat16.is_nan</li><li><span class="k">fn</span> Bfloat16.is_infinite</li><li><span class="k">fn</span> Bfloat16.is_sign_negative</li><li><span class="k">fn</span> Bfloat16.from_f32</li><li><span class="k">fn</span> Bfloat16.to_f32</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from half 2.7.1 (MIT OR Apache-2.0): src/binary16.rs (f16::from_f32, to_f32, is_nan, is_infinite, is_sign_negative), src/binary16/arch.rs (f32_to_f16_fallback, f16_to_f32_fallback, nearest-even rounding), src/bfloat.rs (bf16 flags) and src/bfloat/convert.rs (f32_to_bf16, bf16_to_f32). Hardware f16c/fp16/SIMD intrinsics are omitted; the portable scalar fallback is used.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">salsa20</span>
+  <span class="badge ver">v0.11.0</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #917</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/salsa20.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (3)</div>
+    <ul class="api-list"><li><span class="k">fn</span> salsa20_block</li><li><span class="k">fn</span> salsa20_xor</li><li><span class="k">fn</span> xsalsa20_xor</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from salsa20 0.11.0 (MIT OR Apache-2.0): src/lib.rs (SalsaCore: state words, CONSTANTS, counter state[8..10]), src/backends/soft.rs (quarter_round, run_rounds) and src/xsalsa.rs (hsalsa, XSalsaCore). Salsa20/20 and XSalsa20 only; the RustCrypto SIMD/backend dispatch is omitted.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">aes</span>
+  <span class="badge ver">v0.9.4</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #346</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/aes.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (4)</div>
+    <ul class="api-list"><li><span class="k">struct</span> AesKey</li><li><span class="k">fn</span> AesKey.new</li><li><span class="k">fn</span> AesKey.encrypt_block</li><li><span class="k">fn</span> AesKey.decrypt_block</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from aes 0.9.4 (MIT OR Apache-2.0): FIPS-197 key expansion and block cipher (src/backends/soft.rs / fixslice backend); this port uses the standard FIPS-197 S-box tables and scalar rounds instead of the fixsliced constant-time backend.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">cbc</span>
+  <span class="badge ver">v0.2.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #716</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/cbc.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> cbc_encrypt</li><li><span class="k">fn</span> cbc_decrypt</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from cbc 0.2.1 (MIT OR Apache-2.0): src/encrypt.rs and src/decrypt.rs (CBC chaining: encrypt XORs each block with the previous ciphertext block then encrypts; decrypt decrypts then XORs with the previous ciphertext block).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">ctr</span>
+  <span class="badge ver">v0.10.1</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #495</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/ctr.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (1)</div>
+    <ul class="api-list"><li><span class="k">fn</span> ctr_xor</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from ctr 0.10.1 (MIT OR Apache-2.0): src/ctr_core.rs (next_block/current_block) and src/flavors/ctr128.rs (Ctr128BE, big-endian full-block counter).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">block-padding</span>
+  <span class="badge ver">v0.4.2</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #523</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>codecs/block-padding.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> pkcs7_pad</li><li><span class="k">fn</span> pkcs7_unpad</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Ported from block-padding 0.4.2 (MIT OR Apache-2.0): src/lib.rs (`Pkcs7::raw_pad`, `Pkcs7::raw_unpad` in strict mode). PKCS#7 pads with `block_size - (len % block_size)` bytes, each equal to the pad length (always 1..=block_size bytes).</p>
+  </div>
+</div>
+</article><details><summary>25 tests in codecs</summary><ul><li>cobs upstream encode pairs</li><li>cobs upstream decode and round-trip with zeros</li><li>cobs 254-byte maximal run and sentinel decode</li><li>cobs invalid frame fails</li><li>lzw upstream exact bytes</li><li>lzw decode exact upstream streams and round-trips</li><li>lzw code-width growth and 4096-entry dictionary reset match weezl</li><li>lzw invalid code fails</li><li>cesu8 encodes BMP unchanged and supplementary chars as surrogate pairs</li><li>cesu8 decodes upstream vectors and round-trips</li><li>cesu8 malformed input fails</li><li>half special values and flags</li><li>half to_f32 exact values, subnormals and flags</li><li>half nearest-even rounding ties</li><li>bfloat16 conversion, truncation, rounding and flags</li><li>salsa20 upstream 256-bit key vectors</li><li>salsa20 upstream 256-byte long vector and counter increments</li><li>salsa20 128-bit key vector and XSalsa20 vectors</li><li>salsa20 invalid key and nonce lengths fail</li><li>aes FIPS-197 AES-128/192/256 encrypt and decrypt vectors</li><li>aes invalid key length fails</li><li>cbc NIST SP 800-38A F.2.1 AES-CBC vector</li><li>ctr NIST SP 800-38A F.5.1 AES-CTR vector and big-endian counter</li><li>pkcs7 pad and unpad round-trips</li><li>pkcs7 rejects bad padding and block sizes</li></ul></details>
+<h3 id="lib-formats" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">formats</h3>
+<div class="lib-meta"><span><b>Files:</b> 11</span><span><b>Lines:</b> 4,053</span><span><b>Tests:</b> 22</span><span><b>Subagent branch:</b> <code>hermes-subagent/formats</code> @ <code class="commit">15d3c0c</code></span></div>
+<p class="notes">Structured data and file-format parsers/writers, including JSON Pointer/Patch and multipart framing.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">plist</span>
+  <span class="badge ver">v1.11.0</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #924</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/plist.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (4)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Value</li><li><span class="k">fn</span> parse_xml</li><li><span class="k">fn</span> to_xml</li><li><span class="k">fn</span> parse_binary</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Apple property list (`plist`) XML and binary-bplist00 reader/writer. Ported from plist 1.11.0 (MIT), Copyright (c) 2015 Edward Barnard. Supported XML elements: plist, dict, array, key, string, integer, real, true, false, data (RFC 4648 base64 via std.enc), date (kept as its raw ISO-8601 text). XML declarations, doctypes, comments, CDATA and entities are handled. Binary subset: bplist00 trailer/offset table, booleans, 1/2/4/8-byte integers, f32/f64 reals, data, ASCII/UTF-8 strings, arrays and dicts. Unsupported binary tag types (null/fill, 16-byte integers, dates, UTF-16 strings, UIDs) fail with `Error.UnsupportedObject`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">rust-ini</span>
+  <span class="badge ver">v0.21.3</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #821</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/ini.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (6)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Ini</li><li><span class="k">fn</span> Ini.parse</li><li><span class="k">fn</span> Ini.get</li><li><span class="k">fn</span> Ini.set</li><li><span class="k">fn</span> Ini.sections</li><li><span class="k">fn</span> Ini.to_str</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">INI parser and writer. Ported from rust-ini 0.21.3 (MIT), Copyright (c) 2014 Y. T. CHUNG. Simplified single-pass subset: whole-line `;`/`#` comments, `[section]`, `key=value` / `key:value`, single/double quoted values (including multi-line quoted values), partial quoting, and basic backslash escapes. The general/default section is named `&quot;&quot;`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">jsonptr</span>
+  <span class="badge ver">v0.8.2</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #936</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/jsonptr.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (4)</div>
+    <ul class="api-list"><li><span class="k">fn</span> parse</li><li><span class="k">fn</span> to_str</li><li><span class="k">fn</span> resolve_tokens</li><li><span class="k">fn</span> resolve</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">JSON Pointer (RFC 6901) parsing, escaping and resolution over `std.json.Value`. Ported from jsonptr 0.8.2 (MIT/Apache-2.0), Copyright (c) 2022 Chance Dinkins. Also serves the RFC 6901 resolution example in jsonptr&#x27;s documentation: `/foo/0`, `/`, `/a~1b`, `/c%d`, `/e^f`, `/g|h`, `/i\j`, `/k&quot;l`, `/ `.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">json-patch</span>
+  <span class="badge ver">v6.0.0</span>
+  <span class="badge lic">MIT/Apache-2.0</span>
+  <span class="badge rank">crates.io #822</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/json-patch.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> apply</li><li><span class="k">fn</span> merge_patch</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">JSON Patch (RFC 6902) and JSON Merge Patch (RFC 7396) over `std.json.Value`. Ported from json-patch 6.0.0 (MIT/Apache-2.0), Copyright (c) 2017 Ivan Dubrov. All operations rebuild the document functionally so a failed patch leaves the caller&#x27;s original document untouched.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">fax</span>
+  <span class="badge ver">v0.3.0</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #987</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/fax.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> decode_g4</li><li><span class="k">fn</span> encode_g4</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">CCITT Group 4 (MMR) bilevel image decoder and encoder. Ported from fax 0.3.0 (MIT), Copyright (c) 2021 The pdf-rs contributers. Only Group 4 is ported; Group 3 (`decode_g3`) is omitted. Decoded output is one byte per pixel, row-major: `0` for black, `255` for white. The encoder reads the same representation (`0` = black, any other byte = white). Code tables come from fax&#x27;s `src/maps.rs` (T.6 run-length and mode codes).</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">zopfli</span>
+  <span class="badge ver">v0.8.4</span>
+  <span class="badge lic">Apache-2.0</span>
+  <span class="badge rank">crates.io #674</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/zopfli.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (1)</div>
+    <ul class="api-list"><li><span class="k">fn</span> compress</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Zopfli-style DEFLATE/zlib compressor. Ported and simplified from zopfli 0.8.4 (Apache-2.0), Copyright (c) 2011 Google Inc. Implements: hash-chain LZ77 match finder, three optimal-parse passes (cost model from symbol statistics), length-limited Huffman code lengths with overflow repair, dynamic Huffman tree encoding with RLE code lengths, fixed Huffman and stored block selection, and a zlib (RFC 1950) wrapper with the `0x78 0x9c` header and big-endian Adler-32. Simplifications vs upstream: no block splitting, no longest-match cache / randomizing cost perturbation, no `OptimizeHuffmanForRle`, and a fixed hash-chain limit of 256 hits.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">multer</span>
+  <span class="badge ver">v3.1.0</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #817</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>formats/multipart.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Part</li><li><span class="k">fn</span> parse_multipart</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Synchronous in-memory `multipart/form-data` parser (RFC 7578 subset). Ported from multer 3.1.0 (MIT), Copyright (c) 2020 Rousan Ali. Supports preamble, `--boundary` delimiters with transport padding, part headers, `Content-Disposition` `name`/`filename`, `Content-Type`, body, closing `--boundary--` and epilogue. Content-Transfer-Encoding other than identity is ignored. Size and field constraints are not ported.</p>
+  </div>
+</div>
+</article><details><summary>22 tests in formats</summary><ul><li>ini parses sections, separators, quotes, comments and default section</li><li>ini parses multiline quoted values and CRLF endings</li><li>ini set and to_str preserve order and match rust-ini write_to</li><li>jsonptr parses and encodes tokens with RFC 6901 escapes</li><li>jsonptr rejects invalid pointers and escapes like jsonptr</li><li>jsonptr resolves the RFC 6901 example document</li><li>json_patch applies RFC 6902 examples</li><li>json_patch reports missing paths, failed tests and malformed ops</li><li>json_patch merge_patch matches the RFC 7396 / json-patch README example</li><li>plist parses XML dict with every supported scalar and nested collections</li><li>plist to_xml emits the Apple plist prologue, escaping and indent</li><li>plist XML accepts CDATA and rejects malformed input</li><li>plist parses a bplist00 binary fixture and rejects bad magic</li><li>fax G4 encodes and decodes a known all-white vector</li><li>fax G4 round-trips a 16x4 pattern</li><li>zopfli compresses empty input into a valid zlib stream</li><li>zopfli round-trips hello, repeated text and random-ish bytes</li><li>zopfli selects dynamic Huffman and beats the baseline on varied text</li><li>multipart parses a field and a file part from multer&#x27;s integration test</li><li>multipart supports preamble, transport padding, empty closing boundary and errors</li><li>fax G4 round-trips mixed run lengths including makeup codes</li><li>bench workload checksum matches the Rust reference</li></ul></details>
+<h3 id="lib-math" style="margin-top:28px; color: var(--mauve); font-size:1.15rem;">math</h3>
+<div class="lib-meta"><span><b>Files:</b> 8</span><span><b>Lines:</b> 1,641</span><span><b>Tests:</b> 14</span><span><b>Subagent branch:</b> <code>hermes-subagent/math</code> @ <code class="commit">7e727b6</code></span></div>
+<p class="notes">Numeric primitives and algorithms: complex numbers, SMAWK row/column minima, DDSketch quantiles and random distributions.</p>
+<article class="crate">
+<div class="crate-head">
+  <span class="name">num-complex</span>
+  <span class="badge ver">v0.4.6</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #315</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>math/complex.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (11)</div>
+    <ul class="api-list"><li><span class="k">struct</span> Complex</li><li><span class="k">fn</span> Complex.new</li><li><span class="k">fn</span> Complex.add</li><li><span class="k">fn</span> Complex.sub</li><li><span class="k">fn</span> Complex.mul</li><li><span class="k">fn</span> Complex.div</li><li><span class="k">fn</span> Complex.conj</li><li><span class="k">fn</span> Complex.norm_sqr</li><li><span class="k">fn</span> Complex.norm</li><li><span class="k">fn</span> Complex.arg</li><li><span class="k">fn</span> Complex.from_polar</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Complex numbers in Cartesian form. Ported from num-complex 0.4.6 (`src/lib.rs`), MIT OR Apache-2.0, Copyright the Rust Project Developers. Formulas match upstream: `mul` is `(ac - bd) + (ad + bc)i`, `div` is `((ac + bd) + (bc - ad)i) / (c*c + d*d)`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">smawk</span>
+  <span class="badge ver">v0.3.3</span>
+  <span class="badge lic">MIT</span>
+  <span class="badge rank">crates.io #913</span>
+  <span class="badge">Low complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>math/smawk.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (2)</div>
+    <ul class="api-list"><li><span class="k">fn</span> row_minima</li><li><span class="k">fn</span> column_minima</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">SMAWK (Aggarwal, Klawe, Moran, Shor and Wilber, 1987) minima in totally monotone matrices. Ported from smawk 0.3.3 (`src/lib.rs`, `smawk_inner`), MIT, Copyright Martin Geisler. The Rust crate works over a generic `Matrix` trait and closures; this port is concrete over `Vec&lt;Vec&lt;i64&gt;&gt;` and selects row/column access with a `transposed` flag. The reduction, odd-column recursion and interpolation are unchanged (O(rows + cols) matrix probes). Empty matrices (0 rows or 0 columns) return an empty result instead of trapping.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">sketches-ddsketch</span>
+  <span class="badge ver">v0.4.2</span>
+  <span class="badge lic">Apache-2.0</span>
+  <span class="badge rank">crates.io #941</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>math/ddsketch.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (7)</div>
+    <ul class="api-list"><li><span class="k">enum</span> Error</li><li><span class="k">struct</span> DDSketch</li><li><span class="k">fn</span> DDSketch.new</li><li><span class="k">fn</span> DDSketch.add</li><li><span class="k">fn</span> DDSketch.count</li><li><span class="k">fn</span> DDSketch.quantile</li><li><span class="k">fn</span> DDSketch.merge</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">A DDSketch quantile sketch with relative-error guarantees. Ported from sketches-ddsketch 0.4.2 (`src/config.rs`, `src/ddsketch.rs`), Apache-2.0, Copyright Mike Heffner. Uses the upstream logarithmic mapping `gamma = (1 + alpha) / (1 - alpha)`, `key = floor(ln(|v|) / ln(gamma))`, `value = gamma^key * 2*gamma/(1 + gamma)`. Differences from upstream: bins are a sorted `(key, count)` vector instead of the collapsing dense store (no `max_num_bins` limit), and there is no binary encoding. Negative values are handled symmetrically like upstream. `quantile` returns `std.f64.NAN` for an empty sketch or for `q` outside `[0, 1]` instead of the upstream `Result&lt;Option&lt;f64&gt;&gt;`.</p>
+  </div>
+</div>
+</article><article class="crate">
+<div class="crate-head">
+  <span class="name">rand_distr</span>
+  <span class="badge ver">v0.6.0</span>
+  <span class="badge lic">MIT OR Apache-2.0</span>
+  <span class="badge rank">crates.io #668</span>
+  <span class="badge">Medium complexity</span>
+</div>
+<div class="grid2">
+  <div>
+    <div class="label">Blood module(s)</div>
+    <div><code>math/distributions.blood</code> </div>
+    <div class="label" style="margin-top:10px;">Public API (6)</div>
+    <ul class="api-list"><li><span class="k">fn</span> uniform</li><li><span class="k">fn</span> normal</li><li><span class="k">fn</span> exponential</li><li><span class="k">fn</span> bernoulli</li><li><span class="k">fn</span> poisson</li><li><span class="k">fn</span> gamma</li></ul>
+  </div>
+  <div>
+    <div class="label">Port notes / simplifications</div>
+    <p class="notes">Continuous and discrete distribution samplers over `std.rand.Rng`. Ported from rand_distr 0.6.0, MIT OR Apache-2.0, Copyright the Rand project developers: - `Normal::sample` (`src/normal.rs`): `mean + std_dev * zscore`, using `std.rand.Rng.normal` (the `std` Marsaglia polar standard normal). - `Exp::sample` (`src/exponential.rs`): exponential variate via `-ln(U) / lambda` (`Exp1`). - `Gamma::sample` (`src/gamma.rs`): Marsaglia and Tsang (2000) method, including the `shape &lt; 1` boost `Gamma(shape + 1) * U^(1/shape)` and the `shape == 1` exponential path. - `Poisson::sample` (`src/poisson.rs`): Knuth&#x27;s product method for `lambda &lt; 12` (the upstream rejection method for larger `lambda` is not ported; Knuth is used for all accepted `lambda`). - `Uniform`: `low + (high - low) * U` via `std.rand.Rng.range_f64` (in `[low, high)`). - `Bernoulli`: `rng.unit() &lt; p`. Invalid parameters do not fail or trap (the signatures have no `fails` row): they return a documented sentinel. `uniform` returns `NaN` unless `low &lt; high` and both bounds are finite; `normal` returns `NaN` unless `std_dev &gt;= 0` is finite; `exponential` returns `NaN` for `lambda &lt; 0` or non-finite `lambda` (and `+infinity` for `lambda == 0`, matching upstream); `bernoulli` clamps outside `[0, 1]` (`p &lt;= 0` or `NaN` is always `false`, `p &gt;= 1` is always `true`); `poisson` returns `0` unless `lambda &gt; 0` is finite; `gamma` returns `NaN` unless `shape &gt; 0` and `scale &gt; 0` are both finite.</p>
+  </div>
+</div>
+</article><details><summary>14 tests in math</summary><ul><li>num-complex arithmetic matches upstream vectors</li><li>num-complex conjugate, norm, argument and polar conversion match upstream</li><li>smawk README and doc examples match upstream minima</li><li>smawk agrees with brute-force oracle on deterministic totally monotone matrices</li><li>smawk handles empty matrices without trapping</li><li>ddsketch upstream quartiles, negative quartiles and simple quantile</li><li>ddsketch quantiles are monotonic and every rank is within relative error</li><li>ddsketch merge sums counts and rejects mismatched configs</li><li>ddsketch empty quantile and invalid relative accuracy</li><li>rand_distr fixed-seed samples are deterministic</li><li>rand_distr ranges and 1000-draw sample means</li><li>rand_distr invalid parameters return documented sentinels</li><li>ziggurat normal and exponential match moments over 10000 draws</li><li>bench_workload checksum is deterministic and matches the Rust reference</li></ul></details>
+
+<h2>Verification gates</h2>
+<p>Run at the repository root with Blood 0.0.25 after all six branches were merged. Exact output captured:</p>
+<pre>$ blood --version
+blood 0.0.25 (store vintage #e480e909)
+exit=0
+
+$ blood check
+ok: check
+exit=0
+
+$ BLOOD_NO_VERDICT_CACHE=1 blood test
+ok listed=0 picked=117 executed=117 passed=117 failed=0 skipped=0 refused=0
+exit=0
+
+$ blood bench --samples 5 --warmup-ms 30 --min-ms 30
+name               median ns/iter  p95 ns/iter  peak RSS
+--------------------------------------------------------
+codecs.bench_all            11300        11479   2.9 MiB
+formats.bench_all         1157739      1189858   3.4 MiB
+hashers.bench_all          113323       117869   2.7 MiB
+math.bench_all              56137        58218   3.0 MiB
+text.bench_all              50649        51663   2.7 MiB
+unicode.bench_all           23824        23948   2.9 MiB
+bench: 6 benchmarks (-O3)
+exit=0
+
+$ blood lint
+formats/zopfli.blood:784:55: advice lint[needless_clone] (formats.compress): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/zopfli.blood:788:34: advice lint[needless_clone] (formats.compress): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/json-patch.blood:408:43: advice lint[needless_clone] (formats.merge_patch): copy of `str` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:174:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:175:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:176:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:177:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:178:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:179:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:180:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:181:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:182:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:183:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:184:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:186:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:187:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:188:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:189:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/formats_tests.blood:190:24: advice lint[needless_clone] (formats.tests.jsonptr resolves the RFC 6901 example document): copy of `std.json.Value` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+formats/fax.blood:46:1: advice lint[unmarked_copy] (formats.FaxBitReader): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.FaxBitReader` under `&quot;affine&quot;` in `blood-lint.json`
+formats/multipart.blood:39:1: advice lint[unmarked_copy] (formats.BoundaryTail): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.BoundaryTail` under `&quot;affine&quot;` in `blood-lint.json`
+formats/multipart.blood:27:9: advice lint[manual_for_else] (formats.find_bytes): manual search loop sets `ok` and breaks; use `for ... else` | fix: write `let ok = for ... { ... break false } else { true }`
+formats/zopfli.blood:21:1: advice lint[unmarked_copy] (formats.Lz77Token): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.Lz77Token` under `&quot;affine&quot;` in `blood-lint.json`
+formats/zopfli.blood:26:1: advice lint[unmarked_copy] (formats.Match): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `formats.Match` under `&quot;affine&quot;` in `blood-lint.json`
+formats/zopfli.blood:718:44: advice lint[needless_clone] (formats.encode_dynamic): copy of `std.Vec` passed to a read-borrow parameter | fix: remove the copy: the parameter already borrows it
+exit=0
+</pre>
+
+<h2>Excluded entries</h2>
+<p><b>High-complexity candidates not ported (11 total; 2 were Recommended):</b></p>
+<table>
+<thead><tr><th>Crate</th><th>Version</th><th>Priority</th><th>Complexity</th><th>Reason (from candidate review)</th></tr></thead>
+<tbody>
+<tr><td><code>unicode-normalization</code></td><td>0.1.26</td><td>Recommended</td><td class="high">High</td><td>24,698 Rust LOC, 13 files, 13 tests; Unicode normalization is data-heavy and has tricky composition/streaming edge cases.</td></tr><tr><td><code>curve25519-dalek</code></td><td>5.1.0</td><td>Stretch</td><td class="high">High</td><td>36,899 Rust LOC, 61 files, 209 tests; large backend/macro architecture and security-critical constant-time code.</td></tr><tr><td><code>rsa</code></td><td>0.10.0</td><td>Stretch</td><td class="high">High</td><td>12,616 Rust LOC, 49 files, 128 tests; security-critical and dependency-heavy.</td></tr><tr><td><code>borsh</code></td><td>1.9.0</td><td>Stretch</td><td class="high">High</td><td>17,897 Rust LOC, 108 files, 335 tests; codebase is dominated by macros and integrations.</td></tr><tr><td><code>p256</code></td><td>0.14.0</td><td>Stretch</td><td class="high">High</td><td>4,181 Rust LOC, 25 files, 51 tests; cryptographic field arithmetic, constant-time and side-channel concerns.</td></tr><tr><td><code>rcgen</code></td><td>0.14.12</td><td>Stretch</td><td class="high">High</td><td>5,850 Rust LOC, 14 files, 41 tests; depends on multiple crypto backends and ASN.1 encoding.</td></tr><tr><td><code>ttf-parser</code></td><td>0.25.1</td><td>Stretch</td><td class="high">High</td><td>27,374 Rust LOC, 81 files, 142 tests; many font tables and malformed-input edge cases.</td></tr><tr><td><code>ndarray</code></td><td>0.17.2</td><td>Stretch</td><td class="high">High</td><td>31,187 Rust LOC, 95 files, 86 tests; huge generic API and many shape/stride edge cases.</td></tr><tr><td><code>p384</code></td><td>0.14.0</td><td>Stretch</td><td class="high">High</td><td>2,377 Rust LOC, 15 files, 17 tests; same crypto/constant-time risks as P-256.</td></tr><tr><td><code>hdrhistogram</code></td><td>7.6.0</td><td>Recommended</td><td class="high">High</td><td>12,014 Rust LOC, 40 files, 283 tests; large API, many bucketing/rounding edge cases, and a serialization format.</td></tr><tr><td><code>cpp_demangle</code></td><td>0.6.0</td><td>Stretch</td><td class="high">High</td><td>14,049 Rust LOC, 10 files, 59 tests; large grammar and ABI-specific name mangling.</td></tr></tbody></table>
+<p><b>Other Stretch entries not ported (non-High):</b> <code>flatbuffers</code> (Medium), <code>postcard</code> (Medium).</p>
+
+<h2>Licensing</h2>
+<p>All 46 source crates use permissive licences: MIT, Apache-2.0, BSD-2-Clause (Inflector), BSL-1.0 (xxhash-rust), Zlib (foldhash), and Unicode-3.0 (Unicode data in unicode-ident and unicode-properties). <b>No GPL/copyleft crate is included.</b> <code>NOTICE.md</code> lists the version, licence, licence text, authors and upstream repository for every crate; <code>LICENSES/</code> contains the licence texts; every Blood source file names its upstream crate, version, licence and source files.</p>
+
+<h2>Repository</h2>
+<p><code>https://github.com/Kyza/blood-ports</code> — public, default branch <code>trunk</code>. The Catppuccin Mocha HTML report is published as a GitHub Pages site at <code>https://kyza.github.io/blood-ports/</code>. Repository topics: <code>blood</code>, <code>blood-lang</code>, <code>crates-io</code>, <code>ports</code>, <code>library</code>.</p>
+
+<h2>Notes and limits</h2>
+<ul>
+<li>Ports are intentionally small one-shot APIs, not full Rust API parity. Rust traits, iterator adapters, SIMD, hardware-specific paths, async/streaming and optional integrations were dropped; each crate's notes above state what was simplified.</li>
+<li>Optimization results are from deterministic in-process workloads comparing the Blood port with the original Rust crates compiled in release mode (15 runs each). Raw benchmark inputs, runners, commands and JSON results were kept in the benchmark harness workspace.</li>
+<li>Remaining performance caveats: <code>xxhash-rust</code>'s SSE2 XXH3 path and <code>ahash</code>'s AES-NI path are not ported (scalar/portable paths only); Rust references use hardware-specific code where their default features select it. <code>codecs.aes</code>/<code>codecs.salsa20</code> are correctness-tested scalar reference implementations (AES now uses T-tables), not constant-time or audited cryptography.</li>
+<li><code>unicode</code> stringprep omits NFKC (the excluded High-complexity <code>unicode-normalization</code> crate). <code>unicode.reorder_line</code> omits UAX #9 N0 bracket-pair resolution. <code>formats.fax</code> covers Group 4 only.</li>
+<li>Tests were transcribed from upstream test vectors, NIST/FIPS/RFC examples, and deterministic reference outputs; the parent also forced a fresh workspace run with <code>BLOOD_NO_VERDICT_CACHE=1</code> (117 tests) and re-ran each Blood/Rust benchmark pair to confirm matching checksums.</li>
+<li>Additional review: <code>bandage</code> reported 5 unused-constant errors, 39 duplication warnings (mostly repeated generated Unicode range-table byte patterns), and 32 functions over the default complexity limit; these are non-blocking review notes, not failing gates. <code>blood lint</code> exits 0 with 39 advice-only findings in <code>formats</code>/<code>math</code>.</li>
+</ul>
+<footer>Generated 2026-12-26 from the merged <code>blood-ports</code> workspace and the crates.io top-1,000 candidate evidence. Report is self-contained.</footer>
+</body></html>

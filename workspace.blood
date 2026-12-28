@@ -1,5 +1,5 @@
 /// Combined Blood ports of pure-logic crates from the crates.io top 1,000.
 Workspace {
     members: ["hashers", "text", "unicode", "codecs", "formats", "math"]
-    toolchain: "0.0.23"
+    toolchain: "0.0.25"
 }
