@@ -96,7 +96,7 @@ footer { margin-top: 42px; padding-top: 14px; border-top: 1px solid var(--surfac
 </tr></tbody></table>
 
 <h2>Optimization results</h2>
-<p>Measured with <code>measure.py --runs 15</code>, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Every Blood run below is at most 1.077x Rust wall time and 0.999x Rust peak RSS.</p>
+<p>Measured with <code>measure.py --runs 15</code>, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Benchmarked on an Intel(R) Core(TM) Ultra 9 290HX Plus (x86_64, 24 logical CPUs). Every Blood run below is at most 1.077x Rust wall time and 0.999x Rust peak RSS.</p>
 <table>
 <thead><tr><th>Library</th><th>Iters</th><th>Blood before ms</th><th>Blood after ms</th><th>Speedup</th><th>Rust ms</th><th>Blood/Rust wall</th><th>Blood/Rust p95</th><th>RSS Blood/Rust KiB</th><th>RSS ratio</th><th>Checksum</th></tr></thead>
 <tbody>

@@ -49,7 +49,7 @@ The crates were grouped into six libraries by domain. Each library was assigned 
 
 ## Optimization results
 
-Measured with `measure.py --runs 15`, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Every Blood run is at most 1.077x Rust wall time and 0.999x Rust peak RSS.
+Measured with `measure.py --runs 15`, comparing identical deterministic workloads (checksums must match) in release builds with integer overflow checks enabled. Final Blood binaries use Blood 0.0.25; the “before” column is the pre-optimization build. Benchmarked on an Intel(R) Core(TM) Ultra 9 290HX Plus (x86_64, 24 logical CPUs). Every Blood run is at most 1.077x Rust wall time and 0.999x Rust peak RSS.
 
 | Library | Iters | Blood before ms | Blood after ms | Speedup | Rust ms | Blood/Rust wall | Blood/Rust p95 | RSS Blood/Rust KiB | RSS ratio | Checksum |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|

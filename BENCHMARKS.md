@@ -1,6 +1,6 @@
 # Benchmarks
 
-Each library has a `bench.blood` with a deterministic workload covering every ported crate and a `bench_all` function for `blood bench`. The Rust reference harnesses and raw JSON results live in the benchmark workspace used for the port report; the table below records the final numbers with **Blood 0.0.25** (15 runs each, release builds, integer overflow checks enabled, identical workload and matching checksums). The “before” column is the pre-optimization build.
+Each library has a `bench.blood` with a deterministic workload covering every ported crate and a `bench_all` function for `blood bench`. The Rust reference harnesses and raw JSON results live in the benchmark workspace used for the port report; the table below records the final numbers with **Blood 0.0.25** (15 runs each, release builds, integer overflow checks enabled, identical workload and matching checksums). The “before” column is the pre-optimization build. Benchmarked on an **Intel(R) Core(TM) Ultra 9 290HX Plus** (x86_64, 24 logical CPUs).
 
 | Library | Iters | Blood before ms | Blood after ms | Rust ms | Blood/Rust wall | Blood/Rust p95 | RSS Blood/Rust KiB | RSS ratio | Checksum |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|
