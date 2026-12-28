@@ -1,6 +1,6 @@
 # blood-ports
 
-**Repository: https://github.com/Kyza/blood-ports** · **Full report (Catppuccin Mocha, GitHub Pages): https://kyza.github.io/blood-ports/**
+**Repository: https://github.com/Kyza/blood-ports** · **Full report (GitHub Pages, blxl-style): https://kyza.github.io/blood-ports/**
 
 46 pure-logic crates from the crates.io top 1,000, grouped into six dependency-free Blood libraries. Pinned to **Blood 0.0.25** in `workspace.blood`.
 
